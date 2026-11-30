@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QPushButton, QWidget
 
 from plumbcenter.gui.tasks import run_in_background
 from plumbcenter.gui.widgets.badge import Badge
@@ -89,3 +89,47 @@ def test_log_viewer_displays_initial_and_live_logs(qapp, tmp_path: Path, monkeyp
         assert "line 3" in dlg.output.toPlainText()
     finally:
         dlg.close()
+
+
+def test_run_in_background_callbacks_safe_after_widget_deleted(qapp):
+    """Deleted badge/button must not crash when in-flight task callbacks fire.
+
+    Reproduces the PC-REL-110 deleted-widget crash: AppsPage.refresh._on_ok
+    called summary_badge.set_badge and _on_done called refresh_btn.setEnabled
+    after the page/buttons were torn down while a run_in_background task was
+    in flight. The guards in run_in_background (and the widget-local
+    _widget_alive checks in AppsPage.refresh) must skip dead targets instead of
+    raising RuntimeError / "already deleted".
+    """
+    host = QWidget()
+    host.resize(320, 240)
+    host.show()
+
+    badge = Badge("idle", "neutral", parent=host)
+    button = QPushButton("Refresh", parent=host)
+
+    events = []
+
+    def slow_work():
+        time.sleep(0.4)
+        return "done"
+
+    run_in_background(
+        slow_work,
+        on_success=lambda r: events.append(("success", r)) or badge.set_badge("done", "success"),
+        on_error=lambda m: events.append(("error", m)),
+        on_done=lambda: events.append(("done",)) or button.setEnabled(False),
+    )
+
+    # Tear down the host (and its badge/button children) while the task is in flight.
+    host.deleteLater()
+    QTest.qWait(50)
+
+    # Wait for the background task to finish so its callbacks fire against
+    # now-deleted Qt objects. The guards must no-op instead of crashing.
+    deadline = time.monotonic() + 5.0
+    while len(events) < 2 and time.monotonic() < deadline:
+        QTest.qWait(25)
+
+    assert ("success", "done") in events
+    assert ("done",) in events

@@ -29,6 +29,23 @@ from ..widgets.badge import Badge
 from ..widgets.log_view import LogViewerDialog
 from ..widgets.toast import ToastManager
 
+try:
+    import shiboken6
+except Exception:  # pragma: no cover - optional runtime guard
+    shiboken6 = None
+
+
+def _widget_alive(widget: Any) -> bool:
+    """True unless the C++ side of a Qt object has already been deleted."""
+    if widget is None:
+        return False
+    if shiboken6 is None:
+        return True
+    try:
+        return shiboken6.isValid(widget)
+    except RuntimeError:
+        return False
+
 
 def _try_get_provider_defaults(provider_store=None) -> Dict[str, str]:
     """Read per-app default provider map without hard-failing if providers module is absent."""
@@ -294,7 +311,8 @@ class AppsPage(QWidget):
             summary = f"{installed_count}/{len(statuses)} installed"
             if running_count:
                 summary += f" · {running_count} running"
-            self.summary_badge.set_badge(summary, "info" if installed_count else "neutral")
+            if _widget_alive(self.summary_badge):
+                self.summary_badge.set_badge(summary, "info" if installed_count else "neutral")
 
             for st in statuses:
                 card = self._cards.get(st.id)
@@ -315,7 +333,8 @@ class AppsPage(QWidget):
 
         def _on_done() -> None:
             self._refresh_in_flight = False
-            self.refresh_btn.setEnabled(True)
+            if _widget_alive(self.refresh_btn):
+                self.refresh_btn.setEnabled(True)
 
         run_in_background(
             _work,

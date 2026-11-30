@@ -10,6 +10,10 @@ import traceback
 from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Slot
+try:
+    import shiboken6
+except Exception:  # pragma: no cover - optional runtime guard
+    shiboken6 = None
 
 
 class TaskSignals(QObject):
@@ -73,15 +77,36 @@ def run_in_background(
     sig = task.signals
     _ACTIVE_SIGNALS.add(sig)
 
+    def _alive(callback: Optional[Callable[..., Any]]) -> bool:
+        if callback is None:
+            return False
+        receiver = getattr(callback, "__self__", None)
+        if receiver is not None and shiboken6 is not None and isinstance(receiver, QObject):
+            try:
+                if not shiboken6.isValid(receiver):
+                    return False
+            except RuntimeError:
+                return False
+        return True
+
+    def _call(callback: Optional[Callable[..., Any]], *args: Any) -> None:
+        if not _alive(callback):
+            return
+        try:
+            callback(*args)  # type: ignore[misc]
+        except RuntimeError:
+            # Widget / page torn down while this callback was queued; the
+            # body tried to touch a deleted C++ Qt object. Swallow and move on.
+            pass
+
     if on_success is not None:
-        sig.finished.connect(on_success)
+        sig.finished.connect(lambda result: _call(on_success, result))
     if on_error is not None:
-        sig.error.connect(on_error)
+        sig.error.connect(lambda msg: _call(on_error, msg))
 
     def _cleanup() -> None:
         _ACTIVE_SIGNALS.discard(sig)
-        if on_done is not None:
-            on_done()
+        _call(on_done)
 
     sig.done.connect(_cleanup)
 
