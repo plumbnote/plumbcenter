@@ -132,7 +132,7 @@ def test_provider_health_card(qapp, isolated_settings, temp_workspace, provider_
         text = page.health_detail.text()
         assert "OpenRouter: 80 ms" in text and "$4.50 left of $10.00" in text
         assert "HTTP 401" in text and "Kilo: Not enabled" in text
-        assert page.health_btn.isEnabled()
+        assert _pump(qapp, lambda: page.health_btn.isEnabled())
 
         page.show_health([])
         assert page.health_badge.text() == "Nothing to ping"

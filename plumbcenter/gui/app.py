@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 from pathlib import Path
@@ -44,17 +45,38 @@ def create_application(argv: Optional[Sequence[str]] = None) -> QApplication:
     return app
 
 
+def _default_provider_store():
+    """The one store the whole window shares; diagnostics needs it to scrub keys."""
+    try:
+        from ..providers.store import ProviderStore
+
+        return ProviderStore()
+    except Exception:  # noqa: BLE001 - a broken keyring must not block startup
+        return None
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Launch the PlumbCenter desktop hub."""
     args = list(argv) if argv is not None else list(sys.argv)
     smoke = "--smoke-test" in args
     app = create_application([a for a in args if a != "--smoke-test"])
     settings = QSettings("Plumbnote", "PlumbCenter")
-    window = MainWindow(settings=settings)
+    window = MainWindow(settings=settings, provider_store=_default_provider_store())
     window.show()
+    if not smoke:
+        window.enable_tray()   # no-op where the OS has no system tray
     if smoke:  # launch check used by packaging/smoke_exe.ps1: show, then exit 0
         QTimer.singleShot(1500, app.quit)
-    return app.exec()
+    code = app.exec()
+    # Tear Qt down while the interpreter is fully alive. Widgets and actions
+    # form Python reference cycles; if those survive to interpreter
+    # finalization, PySide6 can abort on exit (exit code 134) instead of
+    # shutting down cleanly.
+    window.close()
+    window.deleteLater()
+    app.processEvents()
+    gc.collect()
+    return code
 
 
 if __name__ == "__main__":

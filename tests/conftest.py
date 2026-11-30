@@ -1,6 +1,8 @@
 """Shared pytest setup: give git a committer identity so tests that build
 throwaway repos work on CI runners that have no global git config."""
+import gc
 import os
+import sys
 
 for _k, _v in (
     ("GIT_AUTHOR_NAME", "PlumbCenter Tests"),
@@ -10,3 +12,48 @@ for _k, _v in (
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ):
     os.environ.setdefault(_k, _v)
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
+    """Never let a test read or write the developer's real ~/.plumbnote (providers.json, settings.json)."""
+    home = tmp_path_factory.mktemp("plumbnote_home_default")   # outside the test's own tmp_path
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(home))
+
+
+_EXIT_STATUS = 0
+
+
+def pytest_sessionfinish(session, exitstatus):
+    global _EXIT_STATUS
+    _EXIT_STATUS = int(exitstatus)
+    gc.collect()
+
+
+def pytest_unconfigure(config):
+    """Skip Python's finalizer on POSIX, where PySide6 aborts on exit.
+
+    PySide6 6.12 on Linux can abort the process with
+    ``Fatal Python error: bool_dealloc`` while Python tears down Qt objects
+    that sit in reference cycles, turning a fully green run into exit 134.
+    The report is already written here, so exit with pytest's own status.
+    Windows finalizes cleanly, so it keeps the normal path.
+    """
+    if os.name == "nt":
+        return
+    try:
+        from PySide6.QtCore import QThreadPool
+
+        QThreadPool.globalInstance().waitForDone(10000)
+    except Exception:  # noqa: BLE001 - teardown must never turn a green run red
+        pass
+    gc.collect()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (AttributeError, ValueError):
+            pass
+    os._exit(_EXIT_STATUS)
