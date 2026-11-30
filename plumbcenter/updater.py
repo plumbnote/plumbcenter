@@ -13,6 +13,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
@@ -25,6 +26,7 @@ __all__ = [
     "UpdaterError", "ReleaseAsset", "ReleaseInfo", "UpdateStatus", "HUB_ID",
     "parse_version", "is_newer", "fetch_latest_release", "check_updates",
     "pick_asset", "download_asset", "apply_update",
+    "cache_path", "status_to_dict", "save_cache", "load_cache",
 ]
 
 HUB_ID = "plumbcenter"
@@ -266,6 +268,78 @@ def download_asset(release: ReleaseInfo, asset: ReleaseAsset, dest_dir, timeout:
         raise UpdaterError("checksum mismatch; the download was discarded")
     part.replace(final)
     return {"path": str(final), "sha256": digest, "verified": bool(expected)}
+
+
+def cache_path(path=None) -> Path:
+    """Where update-check metadata is cached: ``<PLUMBCENTER_STATE>/update-cache.json``."""
+    if path is not None:
+        return Path(path)
+    from .runner import state_dir
+
+    return state_dir() / "update-cache.json"
+
+
+def _release_metadata(status: UpdateStatus) -> Dict[str, Any]:
+    rel = status.release
+    if rel is None:
+        return {"published_at": None, "asset_name": None, "asset_size": None}
+    asset = pick_asset(rel)
+    return {
+        "published_at": rel.published_at,
+        "asset_name": asset.name if asset else None,
+        "asset_size": asset.size if asset else None,
+    }
+
+
+def status_to_dict(status: UpdateStatus) -> Dict[str, Any]:
+    """Public, redacted update metadata. The ReleaseInfo object and any notes are not stored."""
+    row = {
+        "app_id": status.app_id,
+        "name": status.name,
+        "installed": bool(status.installed),
+        "current": status.current,
+        "latest": status.latest,
+        "release_url": status.release_url,
+        "update_available": bool(status.update_available),
+        "state": status.state,
+        "message": status.message,
+    }
+    row.update(_release_metadata(status))
+    return row
+
+
+def save_cache(statuses: List[UpdateStatus], path=None, generated_at: Optional[str] = None) -> bool:
+    """Atomically save the last check for offline display. Never raises; returns False on failure."""
+    target = cache_path(path)
+    payload = {
+        "version": 1,
+        "generated_at": generated_at or datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "statuses": [status_to_dict(s) for s in statuses],
+    }
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(target)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def load_cache(path=None) -> Dict[str, Any]:
+    """The saved check, or {} when missing/corrupt."""
+    try:
+        data = json.loads(cache_path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("statuses"), list):
+        return {}
+    rows = [r for r in data["statuses"] if isinstance(r, dict) and r.get("app_id")]
+    return {"version": data.get("version", 1), "generated_at": data.get("generated_at"), "statuses": rows}
 
 
 def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[Fetcher] = None) -> Dict[str, Any]:

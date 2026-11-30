@@ -39,3 +39,47 @@ def test_main_passes_the_initialized_provider_store_to_the_window(qapp, tmp_path
 
     assert gui_app.main(["plumbcenter", "--smoke-test"]) == 0
     assert captured.get("provider_store") is store
+
+
+def test_minimized_and_check_updates_flags(qapp, monkeypatch):
+    calls = []
+    checked = []
+
+    class _FakeWindow:
+        """No real MainWindow: this test only checks how flags are wired."""
+
+        def __init__(self, *args, **kwargs):
+            self.updates_page = type("_Page", (), {"check": staticmethod(lambda: checked.append(True))})()
+
+        def showMinimized(self):  # noqa: N802
+            calls.append("minimized")
+
+        def show(self):
+            calls.append("show")
+
+        def enable_tray(self):
+            calls.append("tray")
+            return True
+
+        def close(self):
+            calls.append("close")
+
+        def deleteLater(self):
+            calls.append("delete")
+
+    class _FakeTimer:
+        @staticmethod
+        def singleShot(ms, fn):
+            calls.append(("timer", ms, fn))
+
+    monkeypatch.setattr(gui_app, "create_application", lambda argv=None: _NoLoopApp())
+    monkeypatch.setattr(gui_app, "_default_provider_store", lambda: None)
+    monkeypatch.setattr(gui_app, "MainWindow", _FakeWindow)
+    monkeypatch.setattr(gui_app, "QTimer", _FakeTimer)
+
+    assert gui_app.main(["plumbcenter", "--minimized", "--check-updates"]) == 0
+    assert "minimized" in calls and "tray" in calls and "show" not in calls
+    scheduled = [c for c in calls if c[0] == "timer" and c[1] == 0]
+    assert scheduled and callable(scheduled[0][2])
+    scheduled[0][2]()
+    assert checked == [True]

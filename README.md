@@ -1,21 +1,40 @@
 # PlumbCenter
 
-![Apps page](docs/screenshots/apps-dark.png)
-
 Desktop hub for the Plumbnote open-source apps. Discover, install, update, set up, and run
 PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio, and PlumbBridge from
 one window.
 
-Version 1.0.0. Python 3.9+. The hub UI is PySide6. Provider API keys go in the OS keyring
-(`keyring`, with a per-user DPAPI file fallback on Windows). Keys are never written to
-`providers.json`, logs, or the screen.
+## Install (one line)
 
-## Install
+**Windows PowerShell**
+
+```powershell
+irm https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.ps1 | iex
+```
+
+**macOS / Linux**
 
 ```sh
-pip install -e ".[dev]"
+curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.sh | sh
+```
+
+The installer prefers `pipx`, then `uv`, then a private virtualenv. It never needs sudo or admin
+rights, does not edit your shell profile, and does not run a downloaded binary. Then launch with:
+
+```sh
 plumbcenter gui
 ```
+
+Prefer to manage it yourself? `pipx install
+"plumbcenter @ https://github.com/stepan4002/plumbcenter/archive/refs/heads/main.tar.gz"` (or
+`pip install -e ".[dev]"` for development), or download the Windows `.exe` zip from
+[Releases](https://github.com/stepan4002/plumbcenter/releases/latest).
+
+![Apps page](docs/screenshots/apps-dark.png)
+
+Version 1.1.0. Python 3.9+. The hub UI is PySide6. Provider API keys go in the OS keyring
+(`keyring`, with a per-user DPAPI file fallback on Windows). Keys are never written to
+`providers.json`, logs, or the screen.
 
 `plumbcenter-gui` is the windowed entry point. Apps are sibling folders of this repo
 (`../plumbcheck`, `../plumbdoctor`, ...). Point at another folder with `--root DIR` or
@@ -25,13 +44,15 @@ plumbcenter gui
 
 | Command | What it does |
 |---|---|
-| `plumbcenter gui` | Open the desktop hub |
+| `plumbcenter gui [--minimized] [--check-updates]` | Open the desktop hub; optionally start minimized or check updates on launch |
 | `plumbcenter list [--json] [--remote]` | Catalog and install status |
 | `plumbcenter info <app>` | One app |
 | `plumbcenter install <app>` / `update <app>` / `update --all` | Clone or fast-forward |
+| `plumbcenter updates [--json] [--refresh]` | Cached update metadata; `--refresh` checks GitHub |
 | `plumbcenter run <app> [demo]` | Run a short action |
 | `plumbcenter start` / `stop` / `ps` / `logs` / `open` | Long-running actions |
 | `plumbcenter providers list [--json]` | Providers. Keys are never printed |
+| `plumbcenter providers health [--json] [--history N]` | Ping enabled providers and record history |
 | `plumbcenter providers set-default <app> <provider\|none>` | Per-app default provider |
 
 Exit codes: `0` ok, `1` the command failed, `2` usage error or unknown app.
@@ -60,10 +81,12 @@ See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format
 ## Updates, processes, provider health
 
 - **Updates** checks GitHub Releases for the hub and every app. Update an installed app, install a missing one,
-  or download the hub's release zip (checksum verified when published). Nothing runs without you.
+  or download the hub's release zip (checksum verified when published). The last check is cached locally with
+  release dates and asset names; `plumbcenter updates` prints it without network. Nothing runs without you.
 - **Processes** lists apps you started from the hub: stop, restart, open, and tail the log live.
 - **Providers > Provider health** pings each enabled provider and shows latency; quota appears only where the
-  provider exposes it (OpenRouter today).
+  provider exposes it (OpenRouter today). Each sweep is added to a redacted local history so flapping providers
+  are visible; `plumbcenter providers health --history 5` prints the rollup.
 
 - **Ctrl+K** opens the command palette. Window size and the Processes splitter are remembered.
 - **Theme** (Ctrl+T or Settings) is written to `~/.plumbnote/settings.json`; the hub follows changes other apps

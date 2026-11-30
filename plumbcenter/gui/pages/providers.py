@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from ...registry import REGISTRY
 from ...providers import health as provider_health
+from ...providers import history as provider_history
 from ..tasks import run_in_background
 from ..widgets.badge import Badge
 from ..widgets.provider_card import ProviderCard
@@ -285,6 +286,10 @@ class ProvidersPage(QWidget):
         ping = pinger if callable(pinger) else provider_health.ping_all
 
         def _on_ok(entries: Any) -> None:
+            try:
+                provider_history.record(entries)
+            except Exception:  # noqa: BLE001 - history must never break the health card
+                pass
             self.show_health(entries)
 
         def _on_err(msg: str) -> None:
@@ -312,6 +317,16 @@ class ProvidersPage(QWidget):
                 lines.append(f"{e.name}: {e.message}")
             else:
                 lines.append(f"{icons[e.state]}  {e.name}: {e.latency_ms} ms · {e.message} · quota: {e.quota}")
+        try:
+            hist = provider_history.summarize_history()
+        except Exception:  # noqa: BLE001
+            hist = {"checks": 0, "providers": {}}
+        if hist.get("checks"):
+            lines.append("")
+            lines.append(f"History: {hist['checks']} checks, last {hist.get('last_checked') or '-'}")
+            for pid, row in (hist.get("providers") or {}).items():
+                if row.get("consecutive_failures"):
+                    lines.append(f"{pid}: {row['consecutive_failures']} consecutive failure(s); last ok {row.get('last_ok_at') or '-'}")
         self.health_detail.setText(chr(10).join(lines) or "No providers configured.")
 
     def _on_save_provider(self, provider_id: str, payload: dict) -> None:
