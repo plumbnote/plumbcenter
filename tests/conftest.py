@@ -21,7 +21,9 @@ import pytest
 def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
     """Never let a test read or write the developer's real ~/.plumbnote (providers.json, settings.json)."""
     home = tmp_path_factory.mktemp("plumbnote_home_default")   # outside the test's own tmp_path
+    state = tmp_path_factory.mktemp("plumbcenter_state_default")
     monkeypatch.setenv("PLUMBNOTE_HOME", str(home))
+    monkeypatch.setenv("PLUMBCENTER_STATE", str(state))
 
 
 _EXIT_STATUS = 0

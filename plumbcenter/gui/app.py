@@ -59,13 +59,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Launch the PlumbCenter desktop hub."""
     args = list(argv) if argv is not None else list(sys.argv)
     smoke = "--smoke-test" in args
-    app = create_application([a for a in args if a != "--smoke-test"])
+    minimized = "--minimized" in args
+    check_updates = "--check-updates" in args
+    qt_args = [a for a in args if a not in ("--smoke-test", "--minimized", "--check-updates")]
+    app = create_application(qt_args)
     settings = QSettings("Plumbnote", "PlumbCenter")
     window = MainWindow(settings=settings, provider_store=_default_provider_store())
-    window.show()
+    if minimized:
+        window.showMinimized()
+    else:
+        window.show()
     if not smoke:
         window.enable_tray()   # no-op where the OS has no system tray
+        if check_updates:
+            QTimer.singleShot(0, window.updates_page.check)
     if smoke:  # launch check used by packaging/smoke_exe.ps1: show, then exit 0
+        window.show()
         QTimer.singleShot(1500, app.quit)
     code = app.exec()
     # Tear Qt down while the interpreter is fully alive. Widgets and actions

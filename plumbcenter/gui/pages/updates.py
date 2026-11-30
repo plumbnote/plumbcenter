@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import webbrowser
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -53,6 +54,16 @@ class UpdateRow(QFrame):
         inst = f"Installed {status.current}" if status.current else ("Installed" if status.installed else "Not installed")
         ver = QLabel(f"{inst}  ·  Latest {status.latest or '-'}", self)
         ver.setProperty("role", "muted")
+        if status.release is not None:
+            meta = []
+            if status.release.published_at:
+                meta.append(str(status.release.published_at)[:10])
+            asset = updater.pick_asset(status.release)
+            if asset is not None:
+                meta.append(asset.name)
+            if meta:
+                ver.setText(f"{ver.text()}  ·  {'  ·  '.join(meta)}")
+                ver.setToolTip("\n".join(meta))
         lay.addWidget(ver)
 
         self.badge = Badge(_LABELS.get(status.state, status.state), _TONES.get(status.state, "neutral"), parent=self)
@@ -80,12 +91,14 @@ class UpdatesPage(QWidget):
     def __init__(self, workspace_root: Path, toast: ToastManager,
                  checker: Optional[Callable[..., List[Any]]] = None,
                  apply: Optional[Callable[..., Dict[str, Any]]] = None,
-                 parent: Optional[QWidget] = None) -> None:
+                 parent: Optional[QWidget] = None,
+                 cache_path: Optional[Path] = None) -> None:
         super().__init__(parent)
         self._workspace_root = Path(workspace_root)
         self._toast = toast
         self._checker = checker or updater.check_updates
         self._apply = apply or updater.apply_update
+        self._cache_path = Path(cache_path) if cache_path else None
         self._checked = False
         self._in_flight = False
         self._rows: Dict[str, UpdateRow] = {}
@@ -100,8 +113,11 @@ class UpdatesPage(QWidget):
         title.setProperty("role", "pageTitle")
         sub = QLabel("Checks GitHub Releases for PlumbCenter and the Plumbnote apps. Nothing is installed without a click.", self)
         sub.setProperty("role", "pageSubtitle")
+        self.last_checked_label = QLabel("Last checked: not yet", self)
+        self.last_checked_label.setProperty("role", "muted")
         col.addWidget(title)
         col.addWidget(sub)
+        col.addWidget(self.last_checked_label)
         header.addLayout(col, 1)
         self.summary_badge = Badge("Not checked", "neutral", parent=self)
         header.addWidget(self.summary_badge, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -149,6 +165,15 @@ class UpdatesPage(QWidget):
 
     def _show(self, statuses: List["updater.UpdateStatus"]) -> None:
         self._checked = True
+        checked_at = None
+        try:
+            checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+            updater.save_cache(statuses, path=self._cache_path, generated_at=checked_at)
+        except Exception:  # noqa: BLE001 - caching must never break the page
+            checked_at = None
+        if checked_at:
+            self.last_checked_label.setText(f"Last checked: {checked_at}")
+            self.last_checked_label.setToolTip("Saved locally in the PlumbCenter state folder")
         for row in self._rows.values():
             row.setParent(None)
             row.deleteLater()

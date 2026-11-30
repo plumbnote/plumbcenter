@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-11-30
 
 ### Added
 
+- **One-line installers**: `install.ps1` for Windows PowerShell and `install.sh` for macOS/Linux. They use `pipx`, then `uv`, then a private venv; no sudo, no shell-profile edits, and no downloaded binary is executed.
+- **Provider health/quota history**: each health sweep appends a redacted snapshot to `~/.plumbnote/health-history.json` (state, latency, quota only; no keys, URLs, or messages). `plumbcenter providers health` runs and records a sweep; `--history N` shows the rollup.
+- **App update metadata cache**: update checks are saved locally in PlumbCenter's state folder (`update-cache.json`; `PLUMBCENTER_STATE` overrides) with the last-checked time, release dates, and asset names. `plumbcenter updates` reads the cache; `--refresh` checks GitHub and rewrites it.
+- **Startup flags**: `plumbcenter gui --minimized` opens in the tray/minimized state, and `--check-updates` checks for updates on launch.
 - **Command palette** (Ctrl+K): fuzzy-search every page, theme switch, refresh/update/health checks, diagnostics export, and Open/Start for installed apps.
 - **Persistent geometry**: window size/position and the Processes splitter are restored on launch.
 - **Theme sync**: the Dark/Light switch writes `theme` to `~/.plumbnote/settings.json` (other keys are preserved) and the hub adopts a theme written there by another app within about a second. See `docs/SETTINGS-CONTRACT.md`.
@@ -19,6 +23,7 @@
 
 ### Changed
 
+- Package, app, and Windows exe versions are 1.1.0.
 - Sidebar now has six pages (Ctrl+1 to Ctrl+6).
 - The shared settings file wins over the hub's own saved theme at startup.
 - Tests run against a throwaway `PLUMBNOTE_HOME` so they never touch the real `~/.plumbnote`.

@@ -259,11 +259,109 @@ def _cmd_gui(args) -> int:
         from .gui.app import main as gui_main
     except Exception as exc:
         return _fail(f"GUI is not available: {exc}")
+    argv = ["plumbcenter"]
+    if getattr(args, "minimized", False):
+        argv.append("--minimized")
+    if getattr(args, "check_updates", False):
+        argv.append("--check-updates")
     try:
-        code = gui_main()
+        code = gui_main(argv)
     except Exception as exc:
         return _fail(str(exc))
     return int(code or 0)
+
+
+def _cmd_updates(args) -> int:
+    """Print cached update metadata; --refresh checks GitHub and rewrites the cache."""
+    from . import updater
+
+    if args.refresh:
+        try:
+            statuses = updater.check_updates()
+        except Exception as exc:  # noqa: BLE001 - check_updates already isolates per-app failures
+            return _fail(str(exc))
+        if not args.no_cache:
+            updater.save_cache(statuses)
+        rows = [updater.status_to_dict(s) for s in statuses]
+        cache = updater.load_cache() if not args.no_cache else {}
+        generated_at = cache.get("generated_at")
+    else:
+        cache = updater.load_cache()
+        rows = cache.get("statuses") or []
+        generated_at = cache.get("generated_at")
+        if not rows:
+            print("plumbcenter: no cached update check yet; run `plumbcenter updates --refresh`")
+            return 0
+
+    if args.json:
+        print(json.dumps({"generated_at": generated_at, "statuses": rows}, indent=2))
+        return 0
+
+    if generated_at:
+        print(f"last checked: {generated_at}")
+    headers = ["app", "state", "installed", "latest", "release", "asset"]
+    table_rows = []
+    for row in rows:
+        table_rows.append([
+            row.get("app_id") or "-",
+            row.get("state") or "-",
+            row.get("current") or ("yes" if row.get("installed") else "no"),
+            row.get("latest") or "-",
+            (row.get("published_at") or "-")[:10],
+            row.get("asset_name") or "-",
+        ])
+    print(_table(headers, table_rows))
+    return 0
+
+
+def _cmd_providers_health(args) -> int:
+    """Ping enabled providers and append a redacted snapshot; or show saved history."""
+    from .providers import health, history
+    from .providers.store import ProviderError, ProviderStore
+
+    if args.history:
+        saved = history.load_history()
+        if args.history > 0:
+            saved = saved[-args.history:]
+        summary = history.summarize_history(saved)
+        if args.json:
+            print(json.dumps({"history": saved, "summary": summary}, indent=2))
+            return 0
+        if not summary["providers"]:
+            print("no provider health history yet; run `plumbcenter providers health`")
+            return 0
+        print(f"checks: {summary['checks']}  last: {summary['last_checked'] or '-'}")
+        headers = ["provider", "state", "ok", "failed", "streak", "latency_ms", "quota"]
+        rows = []
+        for pid, row in summary["providers"].items():
+            rows.append([pid, row["last_state"], str(row["ok"]), str(row["failed"]),
+                         str(row["consecutive_failures"]), str(row["last_latency_ms"]),
+                         row["last_quota"] or "-"])
+        print(_table(headers, rows))
+        return 0
+
+    try:
+        store = ProviderStore()
+        entries = health.ping_all(store)
+    except ProviderError as exc:
+        return _fail(str(exc))
+    snap = history.snapshot(entries)
+    if not args.no_record:
+        history.record(entries, checked_at=snap["checked_at"])
+    summary = health.summarize(entries)
+    if args.json:
+        print(json.dumps({"checked_at": None if args.no_record else snap["checked_at"],
+                          "summary": summary, "providers": snap["providers"]}, indent=2))
+        return 0
+    if not args.no_record:
+        print(f"recorded: {snap['checked_at']}")
+    headers = ["provider", "state", "latency_ms", "quota"]
+    rows = [[e.id, e.state, str(e.latency_ms) if e.state != "skipped" else "-",
+             e.quota if e.state != "skipped" else "-"] for e in entries]
+    print(_table(headers, rows))
+    print(f"{summary['ok']} ok, {summary['failed']} failed, {summary['skipped']} skipped"
+          f" (avg {summary['avg_latency_ms']} ms)")
+    return 0
 
 
 def _provider_row(cfg) -> dict:
@@ -376,7 +474,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.set_defaults(func=_cmd_open)
 
     p = sub.add_parser("gui", help="open the desktop hub")
+    p.add_argument("--minimized", action="store_true", help="start minimized / in the tray")
+    p.add_argument("--check-updates", action="store_true", help="check for updates on launch")
     p.set_defaults(func=_cmd_gui)
+
+    p = sub.add_parser("updates", help="show cached update metadata or refresh it")
+    p.add_argument("--json", action="store_true", help="JSON output")
+    p.add_argument("--refresh", action="store_true", help="check GitHub and rewrite the cache (network)")
+    p.add_argument("--no-cache", action="store_true", help="with --refresh, do not write the cache")
+    p.set_defaults(func=_cmd_updates)
 
     providers = sub.add_parser("providers", help="list providers or set a per-app default")
     providers_sub = providers.add_subparsers(dest="providers_command", required=True)
@@ -387,6 +493,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("app", help="app id")
     p.add_argument("provider", help="provider id, or 'none' to clear")
     p.set_defaults(func=_cmd_providers_set_default)
+    p = providers_sub.add_parser("health", help="ping enabled providers and save a redacted history snapshot")
+    p.add_argument("--json", action="store_true", help="JSON output")
+    p.add_argument("--history", nargs="?", type=int, const=10, default=0,
+                   help="show saved history instead of pinging (default last 10)")
+    p.add_argument("--no-record", action="store_true", help="do not append a history snapshot")
+    p.set_defaults(func=_cmd_providers_health)
 
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):

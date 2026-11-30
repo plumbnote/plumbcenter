@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from plumbcenter import updater
+from plumbcenter import __version__, updater
 from plumbcenter.discovery import AppStatus
 from plumbcenter.registry import REGISTRY
 
@@ -64,7 +64,7 @@ def test_check_updates_classifies_every_app():
     assert res["plumbscout"].state == "error" and "rate limit" in res["plumbscout"].message
     assert res["plumbcheck"].state == "unknown"               # installed, version unreadable
     assert res["plumbstudio"].state == "no-release"
-    assert res["plumbcenter"].current == "1.0.0"
+    assert res["plumbcenter"].current == __version__
 
 
 def test_check_updates_survives_a_crashing_fetcher():
@@ -204,3 +204,33 @@ def test_fetch_latest_release_maps_http_errors(monkeypatch):
     body = json.dumps({"tag_name": "v3.0.0", "html_url": "https://github.com/o/r/releases/tag/v3.0.0", "assets": []}).encode()
     monkeypatch.setattr(updater, "_open", lambda *a, **k: _Resp(body))
     assert updater.fetch_latest_release("o/r").version == "3.0.0"
+
+
+def test_update_cache_round_trips_metadata_without_secrets(tmp_path):
+    asset = updater.ReleaseAsset("PlumbCenter-1.1.0-win64.zip",
+                                 "https://github.com/stepan4002/plumbcenter/releases/download/v1.1.0/x.zip",
+                                 1234, "ab" * 32)
+    rel = updater.ReleaseInfo("stepan4002/plumbcenter", "v1.1.0", "1.1.0",
+                              "https://github.com/stepan4002/plumbcenter/releases/tag/v1.1.0",
+                              published_at="2026-11-30T18:00:00Z", assets=(asset,))
+    status = updater.UpdateStatus("plumbcenter", "PlumbCenter", True, "1.0.0", "1.1.0",
+                                  rel.url, True, "update", "v1.1.0 available", rel)
+    path = tmp_path / "update-cache.json"
+    assert updater.save_cache([status], path=path, generated_at="2026-11-30T20:00:00Z")
+    raw = path.read_text(encoding="utf-8")
+    assert "ab" * 32 not in raw and "token" not in raw.lower()
+    cache = updater.load_cache(path)
+    assert cache["generated_at"] == "2026-11-30T20:00:00Z"
+    row = cache["statuses"][0]
+    assert row["app_id"] == "plumbcenter" and row["published_at"] == "2026-11-30T18:00:00Z"
+    assert row["asset_name"] == "PlumbCenter-1.1.0-win64.zip" and row["asset_size"] == 1234
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_update_cache_tolerates_missing_and_corrupt_files(tmp_path):
+    assert updater.load_cache(tmp_path / "missing.json") == {}
+    bad = tmp_path / "bad.json"
+    bad.write_text("nope", encoding="utf-8")
+    assert updater.load_cache(bad) == {}
+    bad.write_text(json.dumps({"statuses": []}), encoding="utf-8")
+    assert updater.load_cache(bad)["statuses"] == []
