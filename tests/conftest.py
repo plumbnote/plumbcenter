@@ -2,6 +2,7 @@
 throwaway repos work on CI runners that have no global git config."""
 import gc
 import os
+import sys
 
 for _k, _v in (
     ("GIT_AUTHOR_NAME", "PlumbCenter Tests"),
@@ -23,13 +24,36 @@ def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("PLUMBNOTE_HOME", str(home))
 
 
-def pytest_sessionfinish(session, exitstatus):
-    """Collect Qt reference cycles while Qt and Python are both still alive.
+_EXIT_STATUS = 0
 
-    PySide6 widgets, actions and their lambdas form reference cycles that
-    pytest keeps alive until the session ends. If they reach interpreter
-    finalization, Qt objects are destroyed in an unpredictable order and the
-    process can abort with ``Fatal Python error: bool_dealloc`` (exit 134)
-    after a fully green run on Linux.
-    """
+
+def pytest_sessionfinish(session, exitstatus):
+    global _EXIT_STATUS
+    _EXIT_STATUS = int(exitstatus)
     gc.collect()
+
+
+def pytest_unconfigure(config):
+    """Skip Python's finalizer on POSIX, where PySide6 aborts on exit.
+
+    PySide6 6.12 on Linux can abort the process with
+    ``Fatal Python error: bool_dealloc`` while Python tears down Qt objects
+    that sit in reference cycles, turning a fully green run into exit 134.
+    The report is already written here, so exit with pytest's own status.
+    Windows finalizes cleanly, so it keeps the normal path.
+    """
+    if os.name == "nt":
+        return
+    try:
+        from PySide6.QtCore import QThreadPool
+
+        QThreadPool.globalInstance().waitForDone(10000)
+    except Exception:  # noqa: BLE001 - teardown must never turn a green run red
+        pass
+    gc.collect()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (AttributeError, ValueError):
+            pass
+    os._exit(_EXIT_STATUS)
