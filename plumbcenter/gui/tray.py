@@ -19,7 +19,9 @@ class TrayController:
 
     def __init__(self, window: Any) -> None:
         self.window = window
-        self.menu = QMenu()
+        # Parent the menu to the window so Qt owns it: it is destroyed with the
+        # window instead of surviving as a parentless top-level widget.
+        self.menu = QMenu(window if isinstance(window, QWidget) else None)
         self.tray: Optional[QSystemTrayIcon] = None
         self.menu.aboutToShow.connect(self.rebuild)
         self.rebuild()
