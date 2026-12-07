@@ -99,7 +99,7 @@ class ProvidersPage(QWidget):
         header = QHBoxLayout()
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
-        title = QLabel("AI Provider Setup Shop", self)
+        title = QLabel("AI Providers", self)
         title.setProperty("role", "pageTitle")
         subtitle = QLabel(
             "Configure cloud & local AI providers once. Keys are stored in your OS keyring — never in JSON.",

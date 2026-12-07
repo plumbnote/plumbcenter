@@ -25,7 +25,6 @@ from .badge import Badge
 _STAGE_TONES = {
     "released": "info",
     "preview": "warning",
-    "design": "neutral",
 }
 
 _HEALTH_TONES = {
@@ -47,6 +46,7 @@ class AppCard(QFrame):
     stop_clicked = Signal(str, str)       # app_id, action_name
     logs_clicked = Signal(str, str)       # app_id, action_name
     open_folder_clicked = Signal(str)
+    uninstall_clicked = Signal(str)
     open_running_clicked = Signal(str)
     provider_chip_clicked = Signal(str)
 
@@ -151,7 +151,7 @@ class AppCard(QFrame):
         self.install_btn = QPushButton("Install", self)
         self.install_btn.setProperty("variant", "primary")
         self.install_btn.setProperty("size", "sm")
-        self.install_btn.setToolTip(f"Clone {spec.repo} into workspace")
+        self.install_btn.setToolTip(f"Clone github.com/{spec.repo} into the workspace folder")
         self.install_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.install_btn.clicked.connect(lambda: self.install_clicked.emit(self.spec.id))
         actions_row.addWidget(self.install_btn)
@@ -178,6 +178,11 @@ class AppCard(QFrame):
         actions_row.addWidget(self.stop_btn)
 
         actions_row.addStretch(1)
+        root.addLayout(actions_row)
+
+        # Second row: managing the checkout. One row clipped the labels on a normal-width card.
+        actions_row = QHBoxLayout()
+        actions_row.setSpacing(5)
 
         self.update_btn = QPushButton("Update", self)
         self.update_btn.setProperty("size", "sm")
@@ -188,7 +193,7 @@ class AppCard(QFrame):
 
         self.setup_btn = QPushButton("Set up", self)
         self.setup_btn.setProperty("size", "sm")
-        self.setup_btn.setToolTip("Create .venv and install requirements.txt if present")
+        self.setup_btn.setToolTip("Optional: give this app its own environment and dependencies")
         self.setup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setup_btn.clicked.connect(lambda: self.setup_clicked.emit(self.spec.id))
         actions_row.addWidget(self.setup_btn)
@@ -209,6 +214,15 @@ class AppCard(QFrame):
         self.folder_btn.clicked.connect(lambda: self.open_folder_clicked.emit(self.spec.id))
         actions_row.addWidget(self.folder_btn)
 
+        self.uninstall_btn = QPushButton("Uninstall", self)
+        self.uninstall_btn.setProperty("variant", "ghost")
+        self.uninstall_btn.setProperty("size", "sm")
+        self.uninstall_btn.setToolTip("Delete the local checkout (asks first)")
+        self.uninstall_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.uninstall_btn.clicked.connect(lambda: self.uninstall_clicked.emit(self.spec.id))
+        actions_row.addStretch(1)
+        actions_row.addWidget(self.uninstall_btn)
+
         root.addLayout(actions_row)
 
         self._serve_action = next((a for a in spec.actions if a.kind == "serve"), None)
@@ -227,8 +241,13 @@ class AppCard(QFrame):
             self.stop_btn,
             self.update_btn,
             self.setup_btn,
+            self.uninstall_btn,
         ):
             btn.setEnabled(not busy)
+        if not busy:
+            self._refresh_meta()   # drop "Cloning..." even when the operation failed
+            if self._status is not None:
+                self._apply_visibility(installed=self._status.installed)
 
     def update_state(
         self,
@@ -270,21 +289,8 @@ class AppCard(QFrame):
         if self._running_url:
             self.running_badge.setToolTip(f"Running at {self._running_url}")
 
-        # Metadata text
         if not self._busy:
-            if status.installed:
-                parts = []
-                if status.branch:
-                    parts.append(f"branch: {status.branch}")
-                if status.dirty:
-                    parts.append("dirty")
-                if self._running_url:
-                    parts.append(self._running_url)
-                self.meta_label.setText(" · ".join(parts) if parts else (status.path or "Installed"))
-                self.meta_label.setToolTip(status.path or "")
-            else:
-                self.meta_label.setText(f"Repo: {status.repo}")
-                self.meta_label.setToolTip(status.web_url)
+            self._refresh_meta()
 
         # Provider chip
         if provider_label:
@@ -294,12 +300,29 @@ class AppCard(QFrame):
 
         self._apply_visibility(installed=status.installed)
 
+    def _refresh_meta(self) -> None:
+        status = self._status
+        if status is not None and status.installed:
+            parts = []
+            if status.branch:
+                parts.append(f"branch: {status.branch}")
+            if status.dirty:
+                parts.append("modified locally")
+            if self._running_url:
+                parts.append(self._running_url)
+            self.meta_label.setText(" · ".join(parts) if parts else (status.path or "Installed"))
+            self.meta_label.setToolTip(status.path or "")
+        else:
+            self.meta_label.setText(f"Repo: {self.spec.repo}")
+            self.meta_label.setToolTip(self.spec.web_url)
+
     def _apply_visibility(self, installed: bool) -> None:
         is_running = bool(self._running_action)
         self.install_btn.setVisible(not installed)
         self.update_btn.setVisible(installed)
         self.setup_btn.setVisible(installed)
         self.folder_btn.setVisible(installed)
+        self.uninstall_btn.setVisible(installed and not is_running)
         self.stop_btn.setVisible(installed and is_running)
         self.logs_btn.setVisible(installed and (self._serve_action is not None))
 
@@ -310,16 +333,21 @@ class AppCard(QFrame):
 
         if self._serve_action is not None:
             self.primary_action_btn.setVisible(True)
-            if is_running:
+            self.primary_action_btn.setEnabled(not self._busy)
+            if is_running and self._serve_action.url_pattern:
                 self.primary_action_btn.setText("Open")
                 self.primary_action_btn.setToolTip("Open running app")
+            elif is_running:   # a desktop window: nothing to open, it is already on screen
+                self.primary_action_btn.setText("Running")
+                self.primary_action_btn.setToolTip("The app window is open. Use Stop to close it.")
+                self.primary_action_btn.setEnabled(False)
             else:
                 self.primary_action_btn.setText(self._serve_action.label)
                 self.primary_action_btn.setToolTip(f"Start {self._serve_action.name}")
             self.demo_btn.setVisible(self._run_action is not None)
             if self._run_action:
                 self.demo_btn.setText("Demo")
-                self.demo_btn.setToolTip(self._run_action.label)
+                self.demo_btn.setToolTip("Run the app's bundled demo script and show its output")
         elif self._run_action is not None:
             self.primary_action_btn.setVisible(True)
             self.primary_action_btn.setText(self._run_action.label)
