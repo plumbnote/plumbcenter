@@ -102,9 +102,9 @@ class TestScanAndGetStatus(unittest.TestCase):
     def test_scan_returns_all_registry_entries_in_order(self):
         # No checkouts installed
         statuses = scan(self.tmpdir)
-        self.assertEqual(len(statuses), 7)
+        self.assertEqual(len(statuses), 6)
         ids = [s.id for s in statuses]
-        self.assertEqual(ids, ["plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout", "plumbstudio", "plumbbridge"])
+        self.assertEqual(ids, ["plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout", "plumbstudio"])
         for s in statuses:
             self.assertFalse(s.installed)
             self.assertIsNone(s.path)
@@ -122,8 +122,8 @@ class TestScanAndGetStatus(unittest.TestCase):
         self.assertEqual(plumbcheck.path, str(target))
         self.assertEqual(plumbcheck.id, "plumbcheck")
         self.assertEqual(plumbcheck.name, "PlumbCheck")
-        self.assertEqual(plumbcheck.repo, "stepan4002/plumbcheck")
-        self.assertEqual(plumbcheck.web_url, "https://github.com/stepan4002/plumbcheck")
+        self.assertEqual(plumbcheck.repo, "plumbnote/plumbcheck")
+        self.assertEqual(plumbcheck.web_url, "https://github.com/plumbnote/plumbcheck")
         self.assertIsInstance(plumbcheck.actions, list)
         self.assertEqual(plumbcheck.actions, ["demo", "studio"])
 
@@ -145,7 +145,7 @@ class TestAppStatusToDict(unittest.TestCase):
     def test_to_dict(self):
         s = AppStatus(
             id="plumbcheck", name="PlumbCheck", tagline="t", stage="released",
-            repo="stepan4002/plumbcheck", web_url="https://github.com/stepan4002/plumbcheck",
+            repo="plumbnote/plumbcheck", web_url="https://github.com/plumbnote/plumbcheck",
             installed=False, path=None, version=None, branch=None, commit=None,
             dirty=None, actions=["demo"],
         )
@@ -162,9 +162,9 @@ class TestVersionAndBranch(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_version_and_branch_and_commit(self):
-        bare = _init_bare_remote(self.tmpdir, "plumbbridge")
-        target = _clone_from_bare(bare, self.tmpdir, "plumbbridge")
-        status = get_status("plumbbridge", self.tmpdir)
+        bare = _init_bare_remote(self.tmpdir, "plumbstudio")
+        target = _clone_from_bare(bare, self.tmpdir, "plumbstudio")
+        status = get_status("plumbstudio", self.tmpdir)
         self.assertTrue(status.installed)
         self.assertEqual(status.branch, "master")
         self.assertIsNotNone(status.commit)

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .registry import AppSpec, get_app
-from .discovery import hub_root, find_checkout
+from .discovery import default_state_dir, hub_root, find_checkout
 
 __all__ = ["RunnerError", "state_dir", "run_action", "start", "stop",
            "status", "open_app", "tail_log", "get_app", "setup_venv", "health", "restart"]
@@ -26,10 +26,7 @@ class RunnerError(Exception):
 
 
 def state_dir() -> Path:
-    env = os.environ.get("PLUMBCENTER_STATE")
-    if env:
-        return Path(env).resolve()
-    return Path(__file__).resolve().parent.parent / ".plumbcenter"
+    return default_state_dir()
 
 
 def _processes_file() -> Path:
@@ -112,24 +109,46 @@ def _validate_action(app: AppSpec, action_name: str, kind: str):
     return action
 
 
-def _build_argv(action) -> List[str]:
+def _app_python(checkout: Path) -> str:
+    """The app's own interpreter when "Set up" made a .venv, else the hub's."""
+    for rel in ("Scripts/python.exe", "bin/python"):
+        candidate = checkout / ".venv" / rel
+        if candidate.is_file():
+            return str(candidate)
+    return _base_python()
+
+
+def _base_python() -> str:
+    if getattr(sys, "frozen", False):   # packaged exe: sys.executable is PlumbCenter.exe, not Python
+        found = shutil.which("python") or shutil.which("python3")
+        if found is None:
+            raise RunnerError("Python was not found on PATH. Install Python 3.11+ first.")
+        return found
+    return sys.executable
+
+
+def _build_argv(action, checkout: Path) -> List[str]:
     """Registry argv with {python} expanded and the executable resolved to a full path."""
     for req in action.requires:
         if req != "python" and shutil.which(req) is None:
-            raise RunnerError(f"missing required executable: {req}")
-    argv = [sys.executable if tok == "{python}" else tok for tok in action.argv]
-    if argv[0] != sys.executable:
+            raise RunnerError(f"missing required executable: {req}. Install it and make sure it is on PATH.")
+    python = _app_python(checkout) if "{python}" in action.argv else None
+    argv = [python if tok == "{python}" else tok for tok in action.argv]
+    if argv[0] != python:
         resolved = shutil.which(argv[0])
         if resolved is None:
-            raise RunnerError(f"missing required executable: {argv[0]}")
+            raise RunnerError(f"missing required executable: {argv[0]}. Install it and make sure it is on PATH.")
         argv[0] = resolved
     return argv
 
 
-def _child_env() -> dict:
+def _child_env(checkout: Optional[Path] = None) -> dict:
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
+    if checkout is not None and (checkout / "src").is_dir():
+        # src-layout apps (PlumbCode) import from the checkout without a pip install.
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(checkout / "src"), env.get("PYTHONPATH")]))
     return env
 
 
@@ -139,12 +158,12 @@ def run_action(app_id, action_name, root=None, timeout=120):
         raise RunnerError(f"unknown app: {app_id}")
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "run")
-    argv = _build_argv(action)
+    argv = _build_argv(action, checkout)
     start_t = time.time()
     try:
         proc = subprocess.run(
             argv, cwd=str(checkout), capture_output=True, encoding="utf-8", errors="replace",
-            timeout=timeout, shell=False, env=_child_env(),
+            timeout=timeout, shell=False, env=_child_env(checkout),
         )
         output = (proc.stdout or "") + (proc.stderr or "")
         if len(output) > 65536:
@@ -179,7 +198,7 @@ def start(app_id, action_name, root=None):
         raise RunnerError(f"unknown app: {app_id}")
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "serve")
-    argv = _build_argv(action)
+    argv = _build_argv(action, checkout)
 
     procs = _load_procs()
     k = _key(app.id, action.name)
@@ -197,7 +216,7 @@ def start(app_id, action_name, root=None):
     # truncate
     log_path.write_text("", encoding="utf-8")
 
-    env = _child_env()
+    env = _child_env(checkout)
     with open(log_path, "ab") as lf:
         if os.name == "nt":
             creationflags = 0x00000200 | 0x00000008 | 0x08000000  # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
@@ -210,6 +229,16 @@ def start(app_id, action_name, root=None):
                 argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, start_new_session=True, shell=False, env=env,
             )
+
+    # A launch that dies at once (missing dependency, bad interpreter) must say why.
+    try:
+        code = proc.wait(timeout=1.5)
+    except subprocess.TimeoutExpired:
+        code = None
+    if code:
+        tail = "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-15:])
+        raise RunnerError(f"{app.id} exited at once (code {code}). Its output:\n{tail or '(none)'}\n"
+                          "If a module is missing, click Set up (or run the app's installer) and try again.")
 
     _children[proc.pid] = proc
     rec = {
@@ -356,60 +385,60 @@ def _output_tail(text: str, limit: int = 65536) -> str:
 
 
 def setup_venv(app_id, root=None) -> dict:
-    """Create ``<checkout>/.venv`` and ``pip install -r requirements.txt`` when that file exists.
+    """Give the app its own dependencies: ``<checkout>/.venv`` + ``pip install -e .[extras]``
+    (or ``-r requirements.txt``), and ``npm ci --ignore-scripts`` when it has a package-lock.json.
 
-    Only those two commands run. No shell, no setup scripts, no other user files.
+    No shell, and npm runs no lifecycle scripts.
     Raises ``RunnerError`` when the app is unknown, not installed, or a command fails.
     """
     app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
     if app is None:
         raise RunnerError(f"unknown app: {app_id}")
     checkout = _check_installed(app, root)
-    venv_dir = checkout / ".venv"
-    created = subprocess.run(
-        [sys.executable, "-m", "venv", str(venv_dir)],
-        cwd=str(checkout),
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=180,
-        shell=False,
-        env=_child_env(),
-    )
-    if created.returncode != 0:
-        detail = _output_tail((created.stdout or "") + (created.stderr or "")).strip()
-        raise RunnerError(detail or "venv creation failed")
 
-    req = checkout / "requirements.txt"
+    def _step(argv, timeout, what):
+        proc = subprocess.run(argv, cwd=str(checkout), capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, shell=False, env=_child_env())
+        out = _output_tail((proc.stdout or "") + (proc.stderr or ""))
+        if proc.returncode != 0:
+            raise RunnerError(out.strip() or f"{what} failed")
+        return out
+
+    if (checkout / "pyproject.toml").is_file():
+        pip_args = ["-e", f".[{app.extras}]" if app.extras else "."]
+    elif (checkout / "requirements.txt").is_file():
+        pip_args = ["-r", "requirements.txt"]
+    else:
+        pip_args = None
+
     output = ""
     installed = False
-    if req.is_file():
-        pip_name = "pip.exe" if os.name == "nt" else "pip"
-        pip_dir = "Scripts" if os.name == "nt" else "bin"
-        pip = venv_dir / pip_dir / pip_name
-        if not pip.is_file():
-            raise RunnerError("venv created but pip is missing")
-        installed_proc = subprocess.run(
-            [str(pip), "install", "-r", str(req)],
-            cwd=str(checkout),
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=600,
-            shell=False,
-            env=_child_env(),
-        )
-        output = _output_tail((installed_proc.stdout or "") + (installed_proc.stderr or ""))
-        if installed_proc.returncode != 0:
-            raise RunnerError(output.strip() or "pip install failed")
-        installed = True
-        message = "Virtual environment ready; requirements installed"
-    else:
-        message = "Virtual environment ready"
+    path = checkout
+    message = "Nothing to set up"
+    try:
+        if pip_args is not None or not (checkout / "package-lock.json").is_file():
+            path = checkout / ".venv"
+            _step([_base_python(), "-m", "venv", str(path)], 180, "venv creation")
+            message = "Virtual environment ready"
+            if pip_args is not None:
+                output = _step([_app_python(checkout), "-m", "pip", "install", "--disable-pip-version-check",
+                                *pip_args], 900, "pip install")
+                installed = True
+                message = "Virtual environment ready; dependencies installed"
+        if (checkout / "package-lock.json").is_file():
+            npm = shutil.which("npm")
+            if npm is None:
+                raise RunnerError("npm was not found on PATH. Install Node.js, then click Set up again.")
+            # --ignore-scripts: install the locked packages, run no lifecycle scripts.
+            output += _step([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], 900, "npm ci")
+            installed = True
+            message = "Node dependencies installed"
+    except subprocess.TimeoutExpired as exc:
+        raise RunnerError(f"set up timed out after {int(exc.timeout)}s; check your network and retry")
     return {
         "ok": True,
         "app": app.id,
-        "path": str(venv_dir),
+        "path": str(path),
         "installed_requirements": installed,
         "message": message,
         "output": output,
@@ -446,8 +475,8 @@ def health(app_id, root=None) -> dict:
         if shutil.which(req) is None and not (req == "python" and sys.executable):
             errors.append(f"missing executable: {req}")
 
-    if not (checkout / ".venv").is_dir():
-        warnings.append("venv not created")
+    if (checkout / "package-lock.json").is_file() and not (checkout / "node_modules").is_dir():
+        warnings.append("dependencies not installed (click Set up)")
 
     if errors:
         return {"state": "error", "reasons": errors + warnings}

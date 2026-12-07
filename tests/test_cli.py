@@ -55,20 +55,20 @@ class TestCLI(unittest.TestCase):
         lines = [l for l in stdout.strip().splitlines() if l.strip()]
         # First line is header, second is separator, rest are data rows
         data_lines = lines[2:]
-        self.assertEqual(len(data_lines), 7)
+        self.assertEqual(len(data_lines), 6)
         ids = []
         for l in data_lines:
             parts = l.split()
             if parts:
                 ids.append(parts[0])
-        self.assertCountEqual(ids, ['plumbcheck', 'plumbcode', 'plumbdoctor', 'plumbgate', 'plumbscout', 'plumbstudio', 'plumbbridge'])
+        self.assertCountEqual(ids, ['plumbcheck', 'plumbcode', 'plumbdoctor', 'plumbgate', 'plumbscout', 'plumbstudio'])
 
     def test_list_json_parses_and_has_correct_entries(self):
         exit_code, stdout, _ = self._run_cli(['--root', str(self.root), 'list', '--json'])
         self.assertEqual(exit_code, 0)
         data = json.loads(stdout)
         self.assertIsInstance(data, list)
-        self.assertEqual(len(data), 7)
+        self.assertEqual(len(data), 6)
         # plumbdoctor should be installed True, plumbgate installed False
         plumbdoctor_entry = next(e for e in data if e['id'] == 'plumbdoctor')
         plumbgate_entry = next(e for e in data if e['id'] == 'plumbgate')
@@ -114,7 +114,7 @@ class TestCLI(unittest.TestCase):
     # start command
     # -----------------------------------------------------------------
     def test_start_no_serve_action_exits_2(self):
-        exit_code, _, stderr = self._run_cli(['--root', str(self.root), 'start', 'plumbdoctor'])
+        exit_code, _, stderr = self._run_cli(['--root', str(self.root), 'start', 'plumbcode'])
         self.assertEqual(exit_code, 2)
         self.assertIn("no 'serve' action", stderr)
 

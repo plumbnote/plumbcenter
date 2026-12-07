@@ -104,11 +104,11 @@ class TestInstall(unittest.TestCase):
 
     def test_install_refuses_non_git_folder(self):
         """Install must not delete a pre-existing non-git folder (regression for fix 3)."""
-        primary = self.tmpdir / "plumbbridge"
+        primary = self.tmpdir / "plumbstudio"
         primary.mkdir()
         (primary / "somefile.txt").write_text("user data")
         with self.assertRaises(InstallError) as cm:
-            install("plumbbridge", self.tmpdir)
+            install("plumbstudio", self.tmpdir)
         self.assertIn("already exists and is not a git checkout", str(cm.exception))
         # Folder must be untouched
         self.assertTrue((primary / "somefile.txt").exists())
@@ -187,8 +187,8 @@ class TestTimeoutTranslations(unittest.TestCase):
         original_run = installer._run_git
 
         # First install so update passes the "not installed" gate
-        bare = _init_bare_remote(self.tmpdir, "plumbbridge")
-        subprocess.run(["git", "clone", str(bare), str(self.tmpdir / "plumbbridge")], capture_output=True, check=True)
+        bare = _init_bare_remote(self.tmpdir, "plumbstudio")
+        subprocess.run(["git", "clone", str(bare), str(self.tmpdir / "plumbstudio")], capture_output=True, check=True)
 
         def failing_run(path, args, timeout=30):
             raise SubTimeoutExpired(cmd=["git", "-C", str(path)] + args, timeout=timeout)
@@ -196,9 +196,9 @@ class TestTimeoutTranslations(unittest.TestCase):
         installer._run_git = failing_run
 
         try:
-            self.assertTrue((self.tmpdir / "plumbbridge").exists())
+            self.assertTrue((self.tmpdir / "plumbstudio").exists())
             with self.assertRaises(installer.InstallError) as cm:
-                update("plumbbridge", self.tmpdir)
+                update("plumbstudio", self.tmpdir)
             self.assertIn("timed out", str(cm.exception).lower())
         finally:
             installer._run_git = original_run
@@ -274,10 +274,10 @@ class TestUpdate(unittest.TestCase):
 
     def test_update_refuses_dirty(self):
         original_clone_url_for = clone_url_for
-        bare = _init_bare_remote(self.tmpdir, "plumbbridge")
+        bare = _init_bare_remote(self.tmpdir, "plumbstudio")
         
         def mock_clone_url_for(app: AppSpec) -> str:
-            if app.id == "plumbbridge":
+            if app.id == "plumbstudio":
                 return str(bare)
             return original_clone_url_for(app)
         
@@ -285,12 +285,12 @@ class TestUpdate(unittest.TestCase):
         installer.clone_url_for = mock_clone_url_for
         
         try:
-            install("plumbbridge", self.tmpdir)
-            target = self.tmpdir / "plumbbridge"
+            install("plumbstudio", self.tmpdir)
+            target = self.tmpdir / "plumbstudio"
             (target / "local_change.txt").write_text("local")
             
             with self.assertRaises(InstallError) as cm:
-                update("plumbbridge", self.tmpdir)
+                update("plumbstudio", self.tmpdir)
             self.assertIn("uncommitted changes", str(cm.exception))
         finally:
             installer.clone_url_for = original_clone_url_for

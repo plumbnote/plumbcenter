@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 from .discovery import find_checkout, hub_root
-from .registry import AppSpec, get_app
+from .registry import AppSpec, GITHUB_OWNER, LEGACY_OWNERS, get_app
 
 
 class InstallError(Exception):
@@ -60,6 +60,27 @@ def _try_git(path: Path, args: list, timeout: int = 30):
         raise InstallError("git is not installed or not on PATH")
 
 
+def _rmtree(path: Path) -> None:
+    """rmtree that also removes the read-only files git writes on Windows."""
+    def _force(func, p, _exc):
+        os.chmod(p, 0o700)
+        func(p)
+    shutil.rmtree(path, onerror=_force)
+
+
+def _norm_url(url: str) -> str:
+    url = url.strip().replace("\\", "/").rstrip("/").lower()
+    return url[:-4] if url.endswith(".git") else url
+
+
+def _is_official_origin(app: AppSpec, origin: str) -> bool:
+    got = _norm_url(origin)
+    if got == _norm_url(clone_url_for(app)):
+        return True
+    return any(got in (f"https://github.com/{owner}/{app.id}", f"git@github.com:{owner}/{app.id}")
+               for owner in (GITHUB_OWNER.lower(),) + LEGACY_OWNERS)
+
+
 def install(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     """Clone app into root/dir_names[0]. Returns dict with ok/action/path."""
     app = get_app(app_id)
@@ -94,10 +115,13 @@ def install(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     url = clone_url_for(app)
     result = _try_git(root, ["clone", url, app.dir_names[0]], timeout=300)
     if result.returncode != 0:
-        # Only clean up if we actually created it.
-        if not target_dir.exists() and (root / app.dir_names[0]).exists():
-            shutil.rmtree(root / app.dir_names[0], ignore_errors=True)
-        raise InstallError(f"git clone failed: {result.stderr.strip()}")
+        # `primary` did not exist before the clone (checked above), so a leftover is ours.
+        if primary.exists():
+            _rmtree(primary)
+        raise InstallError(
+            f"git clone failed: {result.stderr.strip() or 'no output from git'}. "
+            f"Check your network connection and that {url} is reachable, then try again."
+        )
 
     installed_dir = root / app.dir_names[0]
     return {
@@ -128,15 +152,20 @@ def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     if not _is_inside_root(target_dir, root):
         raise InstallError("target path escapes root")
 
+    # Only pull code the hub will later run from the official repository.
+    origin = _try_git(target_dir, ["remote", "get-url", "origin"]).stdout.strip()
+    if not _is_official_origin(app, origin):
+        raise InstallError(
+            f"{app_id}: origin is {origin or 'not set'}, not {app.clone_url}. "
+            "The hub only updates official checkouts; update this one with git yourself."
+        )
+
     # Check for dirty work tree: update refuses.
-    try:
-        status_result = _run_git(target_dir, ["status", "--porcelain"])
-    except subprocess.TimeoutExpired:
-        raise InstallError(f"git status timed out for {app_id}")
-    except FileNotFoundError:
-        raise InstallError("git is not installed or not on PATH")
-    if status_result.returncode == 0 and status_result.stdout.strip():
-        raise InstallError(f"{app_id}: working tree has uncommitted changes")
+    if _try_git(target_dir, ["status", "--porcelain"]).stdout.strip():
+        raise InstallError(
+            f"{app_id}: working tree has uncommitted changes. "
+            f"Commit, stash or discard them in {target_dir}, then update again."
+        )
 
     # Fetch, then pull with --ff-only.
     try:
@@ -168,3 +197,39 @@ def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
         "action": action,
         "output": out,
     }
+
+
+def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False) -> Dict[str, Any]:
+    """Delete an app's checkout. Refuses while it runs, and (unless ``force``) when the
+    checkout holds work that exists nowhere else: uncommitted changes or unpushed commits."""
+    app = get_app(app_id)
+    if app is None:
+        raise UnknownAppError(f"unknown app: {app_id}")
+    root = Path(root) if root is not None else hub_root()
+    target_dir = find_checkout(app, root)
+    if target_dir is None:
+        raise InstallError("not installed")
+    if not _is_inside_root(target_dir, root):
+        raise InstallError("target path escapes root")
+
+    from . import runner  # late: runner imports discovery, keep installer import-light
+    if runner.status(app.id):
+        raise InstallError(f"{app.id} is running; stop it first")
+
+    if not force:
+        if _try_git(target_dir, ["status", "--porcelain"]).stdout.strip():
+            raise InstallError(
+                f"{app.id}: {target_dir} has uncommitted changes; uninstalling would delete them. "
+                "Commit or back them up, or uninstall with force."
+            )
+        # Commits on any local branch that no remote has.
+        if _try_git(target_dir, ["log", "--branches", "--not", "--remotes", "--oneline", "-1"]).stdout.strip():
+            raise InstallError(
+                f"{app.id}: {target_dir} has commits that were never pushed; uninstalling would "
+                "delete them. Push them, or uninstall with force."
+            )
+    try:
+        _rmtree(target_dir)
+    except OSError as exc:
+        raise InstallError(f"could not delete {target_dir}: {exc}. Close programs using that folder and retry.")
+    return {"ok": True, "app": app.id, "path": str(target_dir), "action": "uninstalled"}

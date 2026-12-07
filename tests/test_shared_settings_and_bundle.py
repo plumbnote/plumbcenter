@@ -101,7 +101,7 @@ def test_bundle_never_contains_the_key_and_lists_providers(tmp_path, monkeypatch
     assert b["provider_defaults"] == {"plumbdoctor": "openai"}
     assert b["redaction"]["keys_scrubbed"] == 1
     assert "plumbcheck-studio" in b["logs"]
-    assert len(b["apps"]) == 7
+    assert len(b["apps"]) == 6
 
 
 def test_bundle_survives_a_failing_keyring(tmp_path):

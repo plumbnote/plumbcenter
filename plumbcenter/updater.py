@@ -187,7 +187,9 @@ def check_updates(root=None, fetcher: Optional[Fetcher] = None,
             us.state, us.message = "no-release", "No GitHub release published yet"
         else:
             us.latest, us.release_url, us.release = rel.version, rel.url, rel
-            if parse_version(current) is None:
+            if not installed:
+                us.state, us.message = "unknown", f"Latest release {rel.tag}; not installed"
+            elif parse_version(current) is None:
                 us.state = "unknown"
                 us.message = f"Latest release {rel.tag}; installed version unknown"
             elif is_newer(rel.version, current):
