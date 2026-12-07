@@ -1,6 +1,6 @@
 # PlumbCenter one-line installer for Windows PowerShell.
 #
-#   irm https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
 #
 # Installs with pipx when available, then uv, then a private venv under
 # %LOCALAPPDATA%\PlumbCenter. No admin rights, no downloaded binary execution.
@@ -17,7 +17,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($env:PLUMBCENTER_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
-$Repo = if ($env:PLUMBCENTER_REPO) { $env:PLUMBCENTER_REPO } else { 'stepan4002/plumbcenter' }
+$Repo = if ($env:PLUMBCENTER_REPO) { $env:PLUMBCENTER_REPO } else { 'plumbnote/plumbcenter' }
 if (-not $Ref) { $Ref = 'main' }
 $AssetUrl = if ($env:PLUMBCENTER_ARCHIVE_URL) {
     $env:PLUMBCENTER_ARCHIVE_URL

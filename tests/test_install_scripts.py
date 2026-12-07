@@ -134,8 +134,8 @@ def test_files_exist_and_readme_puts_one_liners_first():
     assert PS1.is_file() and SH.is_file()
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     top = readme[:5000]
-    assert "raw.githubusercontent.com/stepan4002/plumbcenter/main/install.ps1" in top
-    assert "raw.githubusercontent.com/stepan4002/plumbcenter/main/install.sh" in top
+    assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1" in top
+    assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh" in top
     assert "## Install (one line)" in top
     assert "Releases" in top and "pipx" in top
 

@@ -72,7 +72,7 @@ def test_processes_page_lists_stops_and_restarts(qapp, isolated_settings, temp_w
 
 
 def _status(app_id, name, installed, current, latest, state, available=False):
-    rel = updater.ReleaseInfo(f"stepan4002/{app_id}", f"v{latest}", latest, f"https://github.com/stepan4002/{app_id}/releases/tag/v{latest}") if latest else None
+    rel = updater.ReleaseInfo(f"plumbnote/{app_id}", f"v{latest}", latest, f"https://github.com/plumbnote/{app_id}/releases/tag/v{latest}") if latest else None
     return updater.UpdateStatus(app_id, name, installed, current, latest, rel.url if rel else None, available, state, state, rel)
 
 
