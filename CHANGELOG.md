@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0 - unreleased
+
+### Added
+
+- **Uninstall** (`plumbcenter uninstall <app>`, and an Uninstall button on each installed card). It asks first, refuses while the app is running, and refuses to delete uncommitted changes or unpushed commits unless `--force`.
+- **Launch**: PlumbDoctor, PlumbGate, PlumbScout and PlumbStudio open their real desktop window from the hub (`plumbcenter start <app>`, or Launch on the card) as a tracked process with Stop and Logs. PlumbCode gets its `demo`.
+- `plumbcenter --version`, `plumbcenter providers set-key <provider>` (hidden prompt or stdin, never an argument) and `plumbcenter diagnostics [file]`.
+- **Set up** now installs what the apps really use: `pip install -e .[extras]` into `<app>/.venv` for pyproject apps, `npm ci --ignore-scripts` for PlumbCheck. Actions use the app's `.venv` when it exists.
+
+### Changed
+
+- All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is the old name are still accepted for updates.
+- A pip/pipx/exe-installed hub keeps apps in `~/.plumbnote/apps` and its state in `~/.plumbnote/plumbcenter`. Before, both landed inside the Python environment (`venv/Lib`, `site-packages`). Running from a git clone still uses sibling folders.
+- PlumbBridge is no longer listed: its repository is private and cannot be installed.
+- `update` refuses a checkout whose `origin` is not the official repository.
+- Error toasts stay until dismissed. Install, update and uninstall errors say what to do next.
+- A freshly installed app is "Healthy" (a missing `.venv` is no longer a warning). The Apps filters are All / Installed / Available.
+
+### Fixed
+
+- A failed `git clone` crashed with `'NoneType' object has no attribute 'exists'` instead of showing git's error.
+- The Updates page said "installed version unknown" for apps that are simply not installed.
+
 ## 1.1.0 - 2026-11-30
 
 ### Added

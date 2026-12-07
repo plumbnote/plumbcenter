@@ -7,3 +7,6 @@ build/
 *.spec.bak
 *.spec
 .gitnexus
+.venv/
+*.egg-info/
+.pytest_cache/
