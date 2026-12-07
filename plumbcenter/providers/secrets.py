@@ -201,7 +201,8 @@ def _keyring_usable() -> bool:
     except Exception:
         return False
     name = type(backend).__name__.lower()
-    if "fail" in name or name == "nullkeyring":
+    # keyring's null backend accepts every write and stores nothing.
+    if "fail" in name or name == "nullkeyring" or type(backend).__module__.endswith(".null"):
         return False
     return True
 

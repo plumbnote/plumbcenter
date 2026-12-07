@@ -436,10 +436,13 @@ def _cmd_providers_set_key(args) -> int:
                else sys.stdin.readline()).strip()
         if not key:
             return _fail("no key given")
-        ProviderStore().configure(args.provider, api_key=key, enabled=True)
+        store = ProviderStore()
+        store.configure(args.provider, api_key=key, enabled=True)
+        if store.get_key(args.provider) != key:   # a backend that accepts and forgets
+            return _fail("the credential store did not keep the key; check `plumbcenter gui` > Diagnostics")
     except ProviderError as exc:
         return _fail(str(exc), code=2 if str(exc).startswith("unknown ") else 1)
-    print(f"key saved for {args.provider.strip().lower()} (stored in the OS credential store, not in a file)")
+    print(f"key saved for {args.provider.strip().lower()} (encrypted by the OS credential store, never written to providers.json)")
     return 0
 
 

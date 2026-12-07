@@ -65,6 +65,9 @@ class ToastManager(QObject):
         self._host.installEventFilter(self)
 
     def show_toast(self, message: str, tone: str = "info", duration_ms: int = 4200) -> _ToastItem:
+        for shown in self._toasts:   # a repeating failure must not stack copies of itself
+            if shown.label.text() == message and shown.property("toastTone") == tone:
+                return shown
         toast = _ToastItem(
             message=message,
             tone=tone,

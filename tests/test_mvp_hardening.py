@@ -152,3 +152,73 @@ def test_a_launch_that_dies_at_once_reports_its_output(tmp_path, monkeypatch):
     with pytest.raises(runner.RunnerError, match="no_such_module_xyz"):
         runner.start("fakeapp", "app", root=tmp_path / "hub")
     assert runner.status() == []
+
+
+def test_uninstall_refuses_when_git_cannot_inspect_the_checkout(local_remote, monkeypatch):
+    real = installer._try_git
+
+    def broken_status(path, args, timeout=30):
+        if args[0] == "status":
+            return subprocess.CompletedProcess(args, 128, "", "fatal: detected dubious ownership")
+        return real(path, args, timeout)
+
+    monkeypatch.setattr(installer, "_try_git", broken_status)
+    with pytest.raises(InstallError, match="dubious ownership"):
+        installer.uninstall("plumbdoctor", local_remote)
+    assert (local_remote / "plumbdoctor").exists()
+
+
+def test_uninstall_deletes_nothing_when_the_folder_is_locked(local_remote, monkeypatch):
+    def locked(_src, _dst):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(installer.os, "rename", locked)
+    with pytest.raises(InstallError, match="Nothing was deleted"):
+        installer.uninstall("plumbdoctor", local_remote)
+    assert (local_remote / "plumbdoctor" / "README.md").exists()
+
+
+@pytest.mark.parametrize("marker, extras, expected", [
+    ("pyproject.toml", "gui", ["-m", "pip", "install", "--disable-pip-version-check", "-e", ".[gui]"]),
+    ("requirements.txt", "", ["-m", "pip", "install", "--disable-pip-version-check", "-r", "requirements.txt"]),
+    ("package-lock.json", "", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]),
+])
+def test_set_up_picks_the_install_command_for_the_project_type(tmp_path, monkeypatch, marker, extras, expected):
+    from plumbcenter.registry import AppSpec
+
+    checkout = tmp_path / "hub" / "fakeapp"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / marker).write_text("")
+    monkeypatch.setattr(runner, "get_app", lambda _id: AppSpec("fakeapp", "Fake", "t", "released", ("fakeapp",), extras=extras))
+    monkeypatch.setattr(runner.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+    monkeypatch.setattr(runner.subprocess, "run", lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    res = runner.setup_venv("fakeapp", root=tmp_path / "hub")
+    assert res["installed_requirements"] is True
+    assert calls[-1][1:] == expected
+    assert ("venv" in calls[0]) == (marker != "package-lock.json")   # a Node app gets no Python venv
+
+
+def test_set_key_fails_loudly_when_the_backend_forgets_the_key(tmp_path, monkeypatch, capsys):
+    from plumbcenter.providers import store
+
+    class Forgetful:
+        def get(self, name): return None
+        def set(self, name, value): pass
+        def delete(self, name): pass
+
+    monkeypatch.setattr(store, "default_backend", Forgetful)
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-test-0123456789abcdef\n"))
+    assert cli.main(["providers", "set-key", "openai"]) == 1
+    err = capsys.readouterr().err
+    assert "did not keep the key" in err and "sk-test" not in err
+
+
+def test_null_keyring_is_not_treated_as_a_working_store(monkeypatch):
+    import keyring
+    from keyring.backends import null
+    from plumbcenter.providers import secrets
+
+    monkeypatch.setattr(keyring, "get_keyring", lambda: null.Keyring())
+    assert secrets._keyring_usable() is False

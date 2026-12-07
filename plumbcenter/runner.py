@@ -414,7 +414,6 @@ def setup_venv(app_id, root=None) -> dict:
     output = ""
     installed = False
     path = checkout
-    message = "Nothing to set up"
     try:
         if pip_args is not None or not (checkout / "package-lock.json").is_file():
             path = checkout / ".venv"

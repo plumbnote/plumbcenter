@@ -217,19 +217,37 @@ def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False) -> 
         raise InstallError(f"{app.id} is running; stop it first")
 
     if not force:
-        if _try_git(target_dir, ["status", "--porcelain"]).stdout.strip():
+        status = _try_git(target_dir, ["status", "--porcelain"])
+        unpushed = _try_git(target_dir, ["log", "--branches", "--not", "--remotes", "--oneline", "-1"])
+        if status.returncode != 0 or unpushed.returncode != 0:
+            # Could not look: never assume the folder is clean.
+            raise InstallError(
+                f"{app.id}: git could not inspect {target_dir} "
+                f"({(status.stderr or unpushed.stderr).strip() or 'no output'}). "
+                "Nothing was deleted. Fix the checkout, or uninstall with force."
+            )
+        if status.stdout.strip():
             raise InstallError(
                 f"{app.id}: {target_dir} has uncommitted changes; uninstalling would delete them. "
                 "Commit or back them up, or uninstall with force."
             )
-        # Commits on any local branch that no remote has.
-        if _try_git(target_dir, ["log", "--branches", "--not", "--remotes", "--oneline", "-1"]).stdout.strip():
+        if unpushed.stdout.strip():   # commits on a local branch that no remote has
             raise InstallError(
                 f"{app.id}: {target_dir} has commits that were never pushed; uninstalling would "
                 "delete them. Push them, or uninstall with force."
             )
+    # Rename first: it fails up front when a file is locked, instead of deleting half a checkout.
+    trash = target_dir.with_name(target_dir.name + ".removing")
     try:
-        _rmtree(target_dir)
+        if trash.exists():
+            _rmtree(trash)   # leftover of an earlier, interrupted uninstall
+        os.rename(target_dir, trash)
     except OSError as exc:
-        raise InstallError(f"could not delete {target_dir}: {exc}. Close programs using that folder and retry.")
+        raise InstallError(f"could not delete {target_dir}: {exc}. Nothing was deleted. "
+                           "Close programs using that folder and retry.")
+    try:
+        _rmtree(trash)
+    except OSError as exc:
+        raise InstallError(f"{app.id} is uninstalled, but {trash} could not be fully deleted: {exc}. "
+                           "Delete that folder yourself.")
     return {"ok": True, "app": app.id, "path": str(target_dir), "action": "uninstalled"}

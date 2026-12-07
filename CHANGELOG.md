@@ -22,6 +22,7 @@
 
 - A failed `git clone` crashed with `'NoneType' object has no attribute 'exists'` instead of showing git's error.
 - The Updates page said "installed version unknown" for apps that are simply not installed.
+- With keyring's null backend selected, a saved API key was silently dropped. The hub now falls back to the per-user DPAPI file, and `providers set-key` fails if the key cannot be read back.
 
 ## 1.1.0 - 2026-11-30
 

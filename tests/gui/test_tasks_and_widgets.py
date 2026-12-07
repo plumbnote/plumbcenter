@@ -133,3 +133,17 @@ def test_run_in_background_callbacks_safe_after_widget_deleted(qapp):
 
     assert ("success", "done") in events
     assert ("done",) in events
+
+
+def test_a_repeating_error_shows_one_toast_that_stays(qapp):
+    from PySide6.QtWidgets import QWidget
+    from plumbcenter.gui.widgets.toast import ToastManager
+
+    host = QWidget()
+    host.resize(600, 400)
+    toasts = ToastManager(host)
+    first = toasts.error("Could not read processes: boom")
+    assert toasts.error("Could not read processes: boom") is first and len(toasts._toasts) == 1
+    assert not first._timer.isActive()          # errors wait for the user
+    first.dismiss()
+    assert toasts._toasts == []
