@@ -55,20 +55,20 @@ class TestCLI(unittest.TestCase):
         lines = [l for l in stdout.strip().splitlines() if l.strip()]
         # First line is header, second is separator, rest are data rows
         data_lines = lines[2:]
-        self.assertEqual(len(data_lines), 6)
+        self.assertEqual(len(data_lines), 7)
         ids = []
         for l in data_lines:
             parts = l.split()
             if parts:
                 ids.append(parts[0])
-        self.assertCountEqual(ids, ['plumbcheck', 'plumbcode', 'plumbdoctor', 'plumbgate', 'plumbscout', 'plumbstudio'])
+        self.assertCountEqual(ids, ['plumbcheck', 'plumbcode', 'plumbdoctor', 'plumbgate', 'plumbscout', 'plumbstudio', 'plumbbridge'])
 
     def test_list_json_parses_and_has_correct_entries(self):
         exit_code, stdout, _ = self._run_cli(['--root', str(self.root), 'list', '--json'])
         self.assertEqual(exit_code, 0)
         data = json.loads(stdout)
         self.assertIsInstance(data, list)
-        self.assertEqual(len(data), 6)
+        self.assertEqual(len(data), 7)
         # plumbdoctor should be installed True, plumbgate installed False
         plumbdoctor_entry = next(e for e in data if e['id'] == 'plumbdoctor')
         plumbgate_entry = next(e for e in data if e['id'] == 'plumbgate')

@@ -23,7 +23,6 @@ def local_remote(tmp_path, monkeypatch):
 
 
 def test_registry_lists_only_public_plumbnote_repos():
-    assert "plumbbridge" not in [a.id for a in REGISTRY]          # private: must not be advertised
     for app in REGISTRY:
         assert app.clone_url == f"https://github.com/plumbnote/{app.id}.git"
 
@@ -367,3 +366,12 @@ def test_stop_does_not_kill_a_process_that_reused_the_pid(tmp_path, monkeypatch)
     finally:
         other.kill()
         other.wait()
+
+
+def test_plumbbridge_is_listed_as_a_cli_with_valid_actions():
+    app = next(a for a in REGISTRY if a.id == "plumbbridge")
+    assert app.clone_url == "https://github.com/plumbnote/plumbbridge.git"
+    assert [a.name for a in app.actions] == ["tools", "demo"]      # no "app": PlumbBridge has no window
+    for action in app.actions:
+        assert action.kind == "run" and action.argv[0] == "{python}" and action.requires == ("python",)
+    assert app.action("tools").argv[1:] == ("-m", "plumbbridge", "tools", "demo/fixture.json")

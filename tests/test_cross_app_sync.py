@@ -44,7 +44,7 @@ class CrossAppSyncTest(unittest.TestCase):
         found = {s.id: s for s in discovery.scan(self.root)}
         for app in SIBLINGS + ("plumbcode",):
             self.assertTrue(found[app].installed, app)
-        self.assertNotIn("plumbbridge", found)   # private repo: not in the catalogue
+        self.assertFalse(found["plumbbridge"].installed)   # listed, but not cloned in this fixture
 
     def test_siblings_read_shared_providers_json_without_key(self):
         self.store.configure("openai", api_key=SENTINEL, enabled=True, default_model="gpt-4.1-mini")

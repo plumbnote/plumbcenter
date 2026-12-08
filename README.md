@@ -98,8 +98,7 @@ two limits are noted on the probe result.
 | PlumbGate | yes (`app` window, `demo`) | metadata only, never keys |
 | PlumbCode | yes (`demo`; it is a CLI, there is no window) | yes (`plumbcode wizard`) |
 | PlumbScout | yes (`app` window, `demo`) | not yet |
-
-PlumbBridge is not in the catalogue: its repository is private, so the hub cannot install it.
+| PlumbBridge | yes (`tools`, `demo`; it is a CLI and MCP stdio server, there is no window) | not applicable |
 
 See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format.
 

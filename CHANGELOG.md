@@ -13,7 +13,7 @@
 
 - All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted for updates. `update` fast-forwards to `origin/<branch>` only and refuses a branch that tracks another remote.
 - A pip/pipx/exe-installed hub keeps apps in `~/.plumbnote/apps` and its state in `~/.plumbnote/plumbcenter`. Before, both landed inside the Python environment (`venv/Lib`, `site-packages`). Running from a git clone still uses sibling folders.
-- PlumbBridge is no longer listed: its repository is private and cannot be installed.
+- PlumbBridge is listed again now that its repository is public: `tools` prints the tool definitions for its demo OpenAPI fixture and `demo` runs its MCP round trip. It has no window.
 - `update` refuses a checkout whose `origin` is not the official repository.
 - Error toasts stay until dismissed. Install, update and uninstall errors say what to do next.
 - A freshly installed app is "Healthy" (a missing `.venv` is no longer a warning). The Apps filters are All / Installed / Available.
