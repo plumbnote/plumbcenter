@@ -71,8 +71,15 @@ class TrayController:
         self._add(m, "Show / hide PlumbCenter", w.toggle_visibility)
         m.addSeparator()
         entries = self.launch_entries()
+        old = getattr(self, "_quick_menu", None)
+        if old is not None:
+            old.deleteLater()  # clear() drops the action but leaves the old submenu alive
+        self._quick_menu = None
         if entries:
-            sub = m.addMenu("Quick launch")
+            # Keep a Python reference: older PySide6 (the Python 3.9 wheels) otherwise hands
+            # back a stale wrapper from QAction.menu() after a rebuild.
+            sub = self._quick_menu = QMenu("Quick launch", m)
+            m.addMenu(sub)
             for app_id, action, label in entries:
                 self._add(sub, label, lambda a=app_id, n=action: w.apps_page._on_start_action(a, n))
         else:
