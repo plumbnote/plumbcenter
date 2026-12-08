@@ -11,10 +11,23 @@ license = {text = "MIT"}
 requires-python = ">=3.9"
 authors = [{name = "Plumbnote"}]
 keywords = ["plumbnote", "desktop", "pyside6"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: X11 Applications :: Qt",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+]
 dependencies = [
     "PySide6-Essentials>=6.6",
     "keyring>=24",
 ]
+
+[project.urls]
+Homepage = "https://github.com/plumbnote/plumbcenter"
+Issues = "https://github.com/plumbnote/plumbcenter/issues"
+Changelog = "https://github.com/plumbnote/plumbcenter/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [

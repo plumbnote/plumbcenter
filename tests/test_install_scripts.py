@@ -137,7 +137,7 @@ def test_files_exist_and_readme_puts_one_liners_first():
     assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1" in top
     assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh" in top
     assert "## Install (one line)" in top
-    assert "Releases" in top and "pipx" in top
+    assert "pipx" in top and "no tagged release" in top   # no Releases claim before a release exists
 
 
 @pytest.mark.skipif(_posix_shell() is None, reason="no POSIX shell on this machine")
@@ -220,3 +220,11 @@ def test_python_requirement_is_documented():
     assert "3.9" in SH.read_text(encoding="utf-8")
     assert "3.9" in PS1.read_text(encoding="utf-8")
     assert sys.version_info >= (3, 9)
+
+
+def test_ref_override_builds_a_url_that_works_for_tags_too():
+    # github.com/<repo>/archive/refs/heads/<tag>.tar.gz is a 404; /archive/<ref>.tar.gz serves both.
+    assert "/archive/$Ref.tar.gz" in PS1.read_text(encoding="utf-8")
+    assert "/archive/${REF}.tar.gz" in SH.read_text(encoding="utf-8")
+    for script in (PS1, SH):
+        assert "refs/heads" not in script.read_text(encoding="utf-8")

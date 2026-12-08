@@ -23,3 +23,10 @@ def test_release_workflow_triggers_on_version_tags():
     assert "tags:" in wf and "v[0-9]" in wf
     assert "windows-latest" in wf and "packaging/build.ps1" in wf
     assert "branches:" not in wf          # never fires on a branch push
+
+
+def test_release_build_job_gets_no_write_token():
+    wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    build, publish = wf.split("\n  publish:\n")
+    assert "contents: write" not in build           # tests, pip and PyInstaller run here
+    assert "contents: write" in publish and "pip install" not in publish
