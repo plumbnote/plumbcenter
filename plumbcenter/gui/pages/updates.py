@@ -20,13 +20,16 @@ from PySide6.QtWidgets import (
 )
 
 from ... import updater
+from ...registry import get_app
+from . import apps as _apps
 from ..tasks import run_in_background
 from ..widgets.badge import Badge
 from ..widgets.toast import ToastManager
 
-_TONES = {"update": "warning", "up-to-date": "success", "error": "danger",
+_TONES = {"update": "warning", "up-to-date": "success", "error": "danger", "ahead": "info",
           "no-release": "neutral", "unknown": "info"}
 _LABELS = {"update": "Update available", "up-to-date": "Up to date", "error": "Check failed",
+           "ahead": "Not a release",
            "no-release": "No release", "unknown": "Latest known"}
 
 
@@ -81,8 +84,14 @@ class UpdateRow(QFrame):
         self.action_btn = QPushButton(label, self)
         self.action_btn.setProperty("variant", "primary")
         self.action_btn.setAccessibleName(f"{label} {status.name}")
-        # Hub: only when a newer release exists. Apps: update on a newer release, install when missing.
-        self.action_btn.setEnabled(status.update_available or (not status.installed and not is_hub))
+        # Hub: only when a newer release exists (Windows build). Apps: update on a newer release,
+        # install when missing; both go to the release tag, or the default branch with no release.
+        if is_hub:
+            self.action_btn.setEnabled(status.update_available and updater.hub_download_supported())
+        else:
+            self.action_btn.setEnabled(status.update_available or not status.installed)
+            target = f"release {status.latest}" if status.latest else "the default branch (no release yet)"
+            self.action_btn.setToolTip(f"{label} to {target}")
         self.action_btn.clicked.connect(lambda: on_update(status.app_id))
         lay.addWidget(self.action_btn)
 
@@ -189,7 +198,7 @@ class UpdatesPage(QWidget):
         elif statuses and errs == len(statuses):
             self.summary_badge.set_badge("GitHub unreachable", "danger")
         else:
-            self.summary_badge.set_badge("All up to date", "success")
+            self.summary_badge.set_badge("No updates available", "success")
 
     def _open_url(self, url: str) -> None:
         if url.startswith("https://github.com/"):
@@ -199,22 +208,28 @@ class UpdatesPage(QWidget):
         row = self._rows.get(app_id)
         if row is None:
             return
+        spec = get_app(app_id)
+        if spec is not None and not row.status.installed and not _apps.confirm_runs_code(
+                self, f"Install {spec.name}", f"Download {spec.name} from GitHub?",
+                _apps._INSTALL_NOTE.format(url=spec.clone_url), "Install"):
+            return
         row.action_btn.setEnabled(False)
         row.action_btn.setText("Working...")
         name = row.status.name
 
         def _ok(res: Dict[str, Any]) -> None:
             if res.get("action") == "downloaded":
-                tail = "checksum verified" if res.get("verified") else "no checksum published"
                 folder = Path(res["path"]).parent
-                self._toast.success(f"Downloaded {res.get('tag')} ({tail}). Run it from {folder}")
+                self._toast.success(f"Downloaded {res.get('tag')} (SHA-256 matches the release; the file "
+                                    f"is not code-signed). Run it from {folder}")
                 try:
                     if os.name == "nt":
                         os.startfile(str(folder))  # type: ignore[attr-defined]
                 except OSError:
                     pass
             else:
-                self._toast.success(f"{name}: {res.get('action', 'updated')}")
+                where = f" ({res['ref']} at {res['commit']})" if res.get("commit") else ""
+                self._toast.success(f"{name}: {res.get('action', 'updated')}{where}")
             self.check()
 
         def _err(msg: str) -> None:

@@ -20,7 +20,7 @@ def _fail(message: str, code: int = 1) -> int:
 
 
 def _load_runner():
-    """Lazy import of runner (worker-2 module)."""
+    """Lazy import: commands that never run an app stay fast."""
     from . import runner as _runner
     return _runner
 
@@ -108,17 +108,33 @@ def _cmd_info(args) -> int:
     return 0
 
 
+def _release_tag(app_id: str, args, root, want_installed: bool) -> Optional[str]:
+    """--tag; else the app's latest GitHub release tag (None = default branch: --main, or the
+    app has no release). Skipped when the installer will refuse anyway, so that costs no request."""
+    if args.tag or args.main:
+        return args.tag
+    app = get_app(app_id)
+    if app is None or (discovery.find_checkout(app, root) is not None) != want_installed:
+        return None
+    from .updater import UpdaterError, fetch_latest_release
+    try:
+        rel = fetch_latest_release(app.repo)
+    except UpdaterError as exc:
+        raise InstallError(f"{exc}. Pass --main to use the default branch without checking releases.")
+    return rel.tag if rel else None
+
+
 def _cmd_install(args) -> int:
     root = discovery.hub_root(args.root)
     try:
-        result = _install(args.app, root)
+        result = _install(args.app, root, tag=_release_tag(args.app, args, root, want_installed=False))
     except UnknownAppError as e:
         return _fail(str(e), code=2)
     except InstallError as e:
         return _fail(str(e))
     except Exception as e:
         return _fail(str(e))
-    print(f"{result['action']}: {result['app']} -> {result['path']}")
+    print(f"{result['action']}: {result['app']} -> {result['path']}" + (f" ({result['ref']} at {result['commit']})" if result.get('commit') else ""))
     if result.get("output"):
         print(result["output"])
     return 0
@@ -145,13 +161,15 @@ def _cmd_uninstall(args) -> int:
 
 def _cmd_update(args) -> int:
     root = discovery.hub_root(args.root)
+    if args.all and args.tag:
+        return _fail("--tag needs one app id, not --all", code=2)
     if args.all:
         failures = 0
         for st in discovery.scan(root):
             if not st.installed:
                 continue
             try:
-                result = _update(st.id, root)
+                result = _update(st.id, root, tag=_release_tag(st.id, args, root, want_installed=True))
                 print(f"{result['action']}: {st.id}")
             except InstallError as e:
                 print(f"plumbcenter: {st.id}: {e}", file=sys.stderr)
@@ -160,12 +178,12 @@ def _cmd_update(args) -> int:
     if not args.app:
         return _fail("update needs an app id or --all", code=2)
     try:
-        result = _update(args.app, root)
+        result = _update(args.app, root, tag=_release_tag(args.app, args, root, want_installed=True))
     except UnknownAppError as e:
         return _fail(str(e), code=2)
     except InstallError as e:
         return _fail(str(e))
-    print(f"{result['action']}: {result['app']} -> {result['path']}")
+    print(f"{result['action']}: {result['app']} -> {result['path']}" + (f" ({result['ref']} at {result['commit']})" if result.get('commit') else ""))
     if result.get("output"):
         print(result["output"])
     return 0
@@ -231,10 +249,10 @@ def _cmd_stop(args) -> int:
     app, name = resolved
     runner_mod = _load_runner()
     try:
-        runner_mod.stop(app.id, name)
+        result = runner_mod.stop(app.id, name)
     except runner_mod.RunnerError as e:
         return _fail(str(e))
-    print(f"stopped {app.id}/{name}")
+    print(f"stopped {app.id}/{name}" if result.get("was_running") else f"{app.id}/{name} was not running")
     return 0
 
 
@@ -300,7 +318,7 @@ def _cmd_updates(args) -> int:
 
     if args.refresh:
         try:
-            statuses = updater.check_updates()
+            statuses = updater.check_updates(root=discovery.hub_root(args.root))
         except Exception as exc:  # noqa: BLE001 - check_updates already isolates per-app failures
             return _fail(str(exc))
         if not args.no_cache:
@@ -477,8 +495,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="plumbcenter", description="PlumbCenter hub CLI")
     parser.add_argument("--version", action="version", version=f"plumbcenter {__version__}")
     parser.add_argument("--root", dest="root", default=None,
-                        help="folder that holds the app checkouts (default: $PLUMBCENTER_HOME, "
-                             "else ~/.plumbnote/apps)")
+                        help="folder that holds the app checkouts (default: $PLUMBCENTER_HOME; else, "
+                             "when run from a source clone, the clone's parent folder; else "
+                             "<PLUMBNOTE_HOME>/apps, i.e. ~/.plumbnote/apps)")
 
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -494,6 +513,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p = sub.add_parser("install", help="clone an app")
     p.add_argument("app", help="app id")
+    p.add_argument("--tag", help="check out this release tag (default: the latest GitHub release)")
+    p.add_argument("--main", action="store_true", help="clone the default branch, not a release")
     p.set_defaults(func=_cmd_install)
 
     p = sub.add_parser("uninstall", help="delete an app's checkout (refuses unsaved work)")
@@ -510,6 +531,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("update", help="pull an app (or --all)")
     p.add_argument("app", nargs="?", help="app id (required unless --all)")
     p.add_argument("--all", action="store_true", help="update every installed app")
+    p.add_argument("--tag", help="fast-forward to this release tag (default: the latest GitHub release)")
+    p.add_argument("--main", action="store_true", help="fast-forward to origin/<branch>, not a release")
     p.set_defaults(func=_cmd_update)
 
     p = sub.add_parser("run", help="run an action (default: demo)")

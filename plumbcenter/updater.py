@@ -2,12 +2,15 @@
 
 Network use is limited to the public GitHub API (read-only, no token) and to
 release-asset downloads from GitHub's own hosts. Downloads are only saved, never
-executed. If GitHub publishes a sha256 digest for an asset, it is verified.
+executed. A download needs a sha256 published with the release (GitHub's digest or a
+.sha256 file) and must match it. That proves integrity in transit, not who built the file:
+whoever can publish a release can publish its hash. The exe is not code-signed.
 """
 
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import re
 import urllib.error
@@ -20,7 +23,7 @@ from urllib.parse import urlsplit
 
 from . import __version__, installer
 from .discovery import AppStatus, scan
-from .registry import GITHUB_OWNER, REGISTRY
+from .registry import GITHUB_OWNER, REGISTRY, get_app
 
 __all__ = [
     "UpdaterError", "ReleaseAsset", "ReleaseInfo", "UpdateStatus", "HUB_ID",
@@ -42,6 +45,11 @@ _UA = "plumbcenter-updater"
 
 class UpdaterError(Exception):
     pass
+
+
+def hub_download_supported() -> bool:
+    """PlumbCenter's release asset is the Windows build; other systems update with git or pip."""
+    return os.name == "nt"
 
 
 @dataclass(frozen=True)
@@ -72,12 +80,13 @@ class UpdateStatus:
     latest: Optional[str] = None
     release_url: Optional[str] = None
     update_available: bool = False
-    state: str = "unknown"          # "up-to-date" | "update" | "no-release" | "unknown" | "error"
+    state: str = "unknown"          # "up-to-date" | "update" | "ahead" | "no-release" | "unknown" | "error"
     message: str = ""
     release: Optional[ReleaseInfo] = field(default=None, repr=False)
 
 
 _VER = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+_PAST_TAG = re.compile(r"-(\d+)-g[0-9a-f]+$")   # `git describe`: <tag>-<commits since>-g<sha>
 
 
 def parse_version(text: Optional[str]) -> Optional[Tuple[int, int, int]]:
@@ -195,6 +204,11 @@ def check_updates(root=None, fetcher: Optional[Fetcher] = None,
             elif is_newer(rel.version, current):
                 us.state, us.update_available = "update", True
                 us.message = f"{rel.tag} available (installed {current})"
+            elif _PAST_TAG.search(current or ""):
+                # A checkout past the tag is the default branch, not the release: never "up to date".
+                n = _PAST_TAG.search(current).group(1)
+                us.state = "ahead"
+                us.message = f"{n} commits past {rel.tag}: installed from the default branch, not a release"
             else:
                 us.state, us.message = "up-to-date", f"Up to date ({current})"
         out.append(us)
@@ -225,10 +239,11 @@ def _checksum_from_sidecar(release: ReleaseInfo, asset: ReleaseAsset, timeout: f
 
 def download_asset(release: ReleaseInfo, asset: ReleaseAsset, dest_dir, timeout: float = 30.0,
                    progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, Any]:
-    """Download `asset` into `dest_dir`; verify sha256 when GitHub or a sidecar publishes one.
+    """Download `asset` into `dest_dir` and check it against the sha256 the release publishes.
 
-    Returns {"path", "sha256", "verified"}. Raises UpdaterError on a mismatch (file removed).
-    The file is never executed or extracted.
+    Returns {"path", "sha256", "verified"}. Raises UpdaterError when the release publishes no
+    checksum (nothing is downloaded) or on a mismatch (file removed). The file is never
+    executed or extracted; on Windows it gets the internet zone mark (Mark-of-the-Web).
     """
     name = Path(asset.name).name          # strip any path components from the remote name
     if not name or name in (".", ".."):
@@ -238,6 +253,8 @@ def download_asset(release: ReleaseInfo, asset: ReleaseAsset, dest_dir, timeout:
     final = dest_dir / name
     part = dest_dir / (name + ".part")
     expected = asset.sha256 or _checksum_from_sidecar(release, asset, timeout)
+    if not expected:
+        raise UpdaterError(f"release {release.tag} publishes no sha256 for {name}; not downloaded")
 
     h = hashlib.sha256()
     total = 0
@@ -269,7 +286,13 @@ def download_asset(release: ReleaseInfo, asset: ReleaseAsset, dest_dir, timeout:
         part.unlink(missing_ok=True)
         raise UpdaterError("checksum mismatch; the download was discarded")
     part.replace(final)
-    return {"path": str(final), "sha256": digest, "verified": bool(expected)}
+    if os.name == "nt":   # Mark-of-the-Web: SmartScreen and Office treat the file as downloaded
+        try:
+            with open(str(final) + ":Zone.Identifier", "w", encoding="ascii") as fh:
+                fh.write("[ZoneTransfer]\nZoneId=3\n")
+        except OSError:
+            pass
+    return {"path": str(final), "sha256": digest, "verified": True}
 
 
 def cache_path(path=None) -> Path:
@@ -347,14 +370,21 @@ def load_cache(path=None) -> Dict[str, Any]:
 def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[Fetcher] = None) -> Dict[str, Any]:
     """One-click update.
 
-    - PlumbCenter itself: download the latest release asset (verified) and return its path.
-      The user runs it; the hub never replaces its own running files.
-    - A sibling app: clone it when missing, otherwise `git pull --ff-only` (refuses dirty trees).
+    - PlumbCenter itself (Windows only, the release asset is the Windows build): download the
+      latest release asset (sha256-checked) and return its path. The user runs it; the hub
+      never replaces its own running files.
+    - A sibling app: clone it when missing, otherwise fast-forward (refuses dirty trees). When
+      the app has a GitHub release, both go to that release's tag, so "Update to vX" installs
+      vX and not whatever is on main; with no release they use the default branch.
     """
     app_id = app_id.strip().lower()
+    fetch = fetcher or fetch_latest_release
     if app_id == HUB_ID:
         from .runner import state_dir
-        rel = (fetcher or fetch_latest_release)(f"{GITHUB_OWNER}/{HUB_ID}")
+        if not hub_download_supported():
+            raise UpdaterError("PlumbCenter release downloads are Windows builds; "
+                               "on this system update with git pull or pip")
+        rel = fetch(f"{GITHUB_OWNER}/{HUB_ID}")
         if rel is None:
             raise UpdaterError("PlumbCenter has no published release yet")
         asset = pick_asset(rel)
@@ -365,6 +395,8 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
     status = {s.id: s for s in scan(root)}.get(app_id)
     if status is None:
         raise UpdaterError(f"unknown app: {app_id}")
+    rel = fetch(get_app(app_id).repo)
+    tag = rel.tag if rel else None
     if not status.installed:
-        return installer.install(app_id, root=root)
-    return installer.update(app_id, root=root)
+        return installer.install(app_id, root=root, tag=tag)
+    return installer.update(app_id, root=root, tag=tag)

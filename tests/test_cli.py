@@ -15,6 +15,7 @@ import plumbcenter.cli as cli
 import plumbcenter.discovery as discovery
 import plumbcenter.installer as installer
 import plumbcenter.registry as registry
+from tests.test_installer import make_checkout
 
 
 class TestCLI(unittest.TestCase):
@@ -26,9 +27,7 @@ class TestCLI(unittest.TestCase):
         self.root.mkdir(parents=True, exist_ok=True)
 
         # Create plumbdoctor with a .git and demo/run.py
-        plumbdoctor_dir = self.root / 'plumbdoctor'
-        plumbdoctor_dir.mkdir(parents=True, exist_ok=True)
-        (plumbdoctor_dir / '.git').mkdir(parents=True, exist_ok=True)
+        plumbdoctor_dir = make_checkout(self.root / 'plumbdoctor', 'plumbdoctor')
         demo_dir = plumbdoctor_dir / 'demo'
         demo_dir.mkdir(exist_ok=True)
         (demo_dir / 'run.py').write_text('print("hello")\n', encoding='utf-8')
@@ -131,8 +130,17 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(exit_code, 2)
 
     def test_update_all_does_not_crash(self):
-        # plumbdoctor is installed, so update should not crash
-        exit_code, _, _ = self._run_cli(['--root', str(self.root), 'update', '--all'])
+        # plumbdoctor is installed, so update should not crash. Its origin is a local bare repo
+        # (no network) and --main skips the GitHub release lookup.
+        from tests.test_installer import _git, _init_bare_remote
+        bare = _init_bare_remote(Path(self.temp_dir), 'plumbdoctor')
+        _git(self.root / 'plumbdoctor', 'remote', 'set-url', 'origin', str(bare))
+        original = installer.clone_url_for
+        installer.clone_url_for = lambda app: str(bare)
+        try:
+            exit_code, _, _ = self._run_cli(['--root', str(self.root), 'update', '--all', '--main'])
+        finally:
+            installer.clone_url_for = original
         self.assertNotEqual(exit_code, 2)  # no traceback/exit 2
 
     # -----------------------------------------------------------------

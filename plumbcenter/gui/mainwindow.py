@@ -72,7 +72,7 @@ class MainWindow(QMainWindow):
         saved_root = self.settings.value("workspace/root", "")
         self._workspace_root: Path = Path(str(saved_root)).resolve() if saved_root else hub_root()
 
-        self.setWindowTitle("PlumbCenter — Plumbnote Desktop Hub")
+        self.setWindowTitle("Plumbnote Desktop Hub")   # Qt appends the display name "PlumbCenter"
         self.setWindowIcon(make_brand_icon())
         self.resize(1180, 760)
         self.setMinimumSize(900, 600)

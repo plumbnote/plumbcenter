@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import discovery, installer, runner
+from ... import discovery, installer, runner, updater
 from ...discovery import AppStatus
 from ...registry import REGISTRY, get_app
 from ..tasks import run_in_background
@@ -46,6 +46,26 @@ def _widget_alive(widget: Any) -> bool:
         return shiboken6.isValid(widget)
     except RuntimeError:
         return False
+
+
+_INSTALL_NOTE = ("PlumbCenter clones {url} at its latest GitHub release, or at the default branch "
+                 "when it has no release. Launch and Set up later run that code on this computer.")
+_SETUP_NOTE = ("Set up creates a .venv in {path} and runs pip install there: packages are resolved "
+               "from PyPI (not pinned) and their build scripts run. Node apps also get npm ci. "
+               "Only continue if you trust this app and its dependencies.")
+
+
+def confirm_runs_code(parent: QWidget, title: str, text: str, detail: str, ok_label: str) -> bool:
+    """Ask before a click downloads third-party code or runs it (clone, pip/npm install)."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle(title)
+    box.setText(text)
+    box.setInformativeText(detail)
+    ok = box.addButton(ok_label, QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+    box.exec()
+    return box.clickedButton() is ok
 
 
 def _try_get_provider_defaults(provider_store=None) -> Dict[str, str]:
@@ -277,14 +297,12 @@ class AppsPage(QWidget):
         def _work() -> dict:
             statuses = discovery.scan(root_path)
             procs = runner.status()
-            health_fn = getattr(runner, "health", None)
             health_map: Dict[str, Dict[str, Any]] = {}
-            if callable(health_fn):
-                for st in statuses:
-                    try:
-                        health_map[st.id] = health_fn(st.id, root=root_path)
-                    except Exception:  # noqa: BLE001
-                        pass
+            for st in statuses:
+                try:
+                    health_map[st.id] = runner.health(st.id, root=root_path)
+                except Exception:  # noqa: BLE001 - one bad checkout must not blank the page
+                    pass
             defaults = _try_get_provider_defaults(store)
             provider_names = _try_get_provider_names(store)
             return {
@@ -344,18 +362,22 @@ class AppsPage(QWidget):
 
     def _on_install(self, app_id: str) -> None:
         card = self._cards[app_id]
+        if not confirm_runs_code(self, f"Install {card.spec.name}", f"Download {card.spec.name} from GitHub?",
+                                 _INSTALL_NOTE.format(url=card.spec.clone_url), "Install"):
+            return
         card.set_busy(True, "Cloning repository...")
         root_path = self._workspace_root
 
         def _on_ok(res: dict) -> None:
-            self._toast.success(f"Installed {card.spec.name} into {res.get('path', '')}")
+            self._toast.success(f"Installed {card.spec.name} ({res.get('ref')} at {res.get('commit')}) "
+                                f"into {res.get('path', '')}")
             self.refresh()
 
         def _on_err(msg: str) -> None:
             self._toast.error(f"Install failed for {card.spec.name}: {msg}")
 
         run_in_background(
-            installer.install,
+            updater.apply_update,   # release tag when there is one, else the default branch
             app_id,
             root=root_path,
             on_success=_on_ok,
@@ -409,6 +431,7 @@ class AppsPage(QWidget):
             app_id,
             root=self._workspace_root,
             delete_ignored=bool(ignored),
+            confirmed_ignored=ignored,   # files created after the prompt make it refuse
             on_success=_on_ok,
             on_error=lambda msg: self._toast.error(f"Could not uninstall {card.spec.name}: {msg}"),
             on_done=lambda: card.set_busy(False),
@@ -421,14 +444,14 @@ class AppsPage(QWidget):
 
         def _on_ok(res: dict) -> None:
             action = res.get("action", "updated")
-            self._toast.success(f"{card.spec.name}: {action}")
+            self._toast.success(f"{card.spec.name}: {action} ({res.get('ref')} at {res.get('commit')})")
             self.refresh()
 
         def _on_err(msg: str) -> None:
             self._toast.error(f"Update failed for {card.spec.name}: {msg}")
 
         run_in_background(
-            installer.update,
+            updater.apply_update,   # release tag when there is one, else origin/<branch>
             app_id,
             root=root_path,
             on_success=_on_ok,
@@ -437,10 +460,10 @@ class AppsPage(QWidget):
         )
 
     def _on_setup_venv(self, app_id: str) -> None:
-        setup_fn = getattr(runner, "setup_venv", None)
         card = self._cards[app_id]
-        if not callable(setup_fn):
-            self._toast.warning("Environment setup (runner.setup_venv) is not available yet.")
+        st = self._statuses.get(app_id)
+        if not confirm_runs_code(self, f"Set up {card.spec.name}", f"Install {card.spec.name}'s dependencies?",
+                                 _SETUP_NOTE.format(path=st.path if st else card.spec.name), "Set up"):
             return
         card.set_busy(True, "Setting up .venv & dependencies...")
         root_path = self._workspace_root
@@ -454,7 +477,7 @@ class AppsPage(QWidget):
             self._toast.error(f"Set up failed for {card.spec.name}: {msg}")
 
         run_in_background(
-            setup_fn,
+            runner.setup_venv,
             app_id,
             root=root_path,
             on_success=_on_ok,

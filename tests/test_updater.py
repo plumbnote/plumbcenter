@@ -145,6 +145,21 @@ def test_download_checksum_mismatch_discards_file(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_download_without_a_published_checksum_fails_closed(tmp_path, monkeypatch):
+    url = "https://github.com/o/r/releases/download/v1/a.zip"
+    _patch_open(monkeypatch, {url: b"unchecked"})
+    asset = updater.ReleaseAsset("a.zip", url, 9)        # no digest and no .sha256 sidecar
+    with pytest.raises(updater.UpdaterError, match="no sha256"):
+        updater.download_asset(_rel("o/r", "v1", [asset]), asset, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_hub_download_is_refused_where_the_release_is_not_built_for(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "hub_download_supported", lambda: False)
+    with pytest.raises(updater.UpdaterError, match="Windows builds"):
+        updater.apply_update("plumbcenter", downloads_dir=tmp_path, fetcher=lambda repo: _rel(repo, "v9"))
+
+
 def test_download_uses_sidecar_checksum(tmp_path, monkeypatch):
     data = b"payload"
     base = "https://github.com/o/r/releases/download/v1/"
@@ -165,6 +180,7 @@ def test_download_strips_path_components_from_asset_name(tmp_path, monkeypatch):
 
 
 def test_apply_update_for_hub_downloads_asset(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "hub_download_supported", lambda: True)
     data = b"zipbytes"
     url = "https://github.com/plumbnote/plumbcenter/releases/download/v9/PlumbCenter-9-win64.zip"
     asset = updater.ReleaseAsset("PlumbCenter-9-win64.zip", url, len(data), hashlib.sha256(data).hexdigest())
@@ -178,14 +194,17 @@ def test_apply_update_for_hub_downloads_asset(tmp_path, monkeypatch):
 
 def test_apply_update_for_app_delegates_to_installer(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(updater.installer, "install", lambda app, root=None: calls.append(("install", app)) or {"ok": True})
-    monkeypatch.setattr(updater.installer, "update", lambda app, root=None: calls.append(("update", app)) or {"ok": True})
+    monkeypatch.setattr(updater.installer, "install", lambda app, root=None, tag=None: calls.append(("install", app, tag)) or {"ok": True})
+    monkeypatch.setattr(updater.installer, "update", lambda app, root=None, tag=None: calls.append(("update", app, tag)) or {"ok": True})
     monkeypatch.setattr(updater, "scan", lambda root=None: _statuses({"plumbdoctor": "1.0.0"}))
-    updater.apply_update("plumbdoctor", root=tmp_path)
-    updater.apply_update("plumbgate", root=tmp_path)
-    assert calls == [("update", "plumbdoctor"), ("install", "plumbgate")]
+    # A release pins the update to its tag ("Update to v2" installs v2, not main HEAD);
+    # with no release the default branch is used.
+    release = lambda repo: _rel(repo, "v2.0.0") if repo.endswith("/plumbdoctor") else None
+    updater.apply_update("plumbdoctor", root=tmp_path, fetcher=release)
+    updater.apply_update("plumbgate", root=tmp_path, fetcher=release)
+    assert calls == [("update", "plumbdoctor", "v2.0.0"), ("install", "plumbgate", None)]
     with pytest.raises(updater.UpdaterError):
-        updater.apply_update("nope", root=tmp_path)
+        updater.apply_update("nope", root=tmp_path, fetcher=release)
 
 
 def test_fetch_latest_release_maps_http_errors(monkeypatch):

@@ -24,6 +24,7 @@ from .badge import Badge
 
 _STAGE_TONES = {
     "released": "info",
+    "beta": "warning",
     "preview": "warning",
 }
 
