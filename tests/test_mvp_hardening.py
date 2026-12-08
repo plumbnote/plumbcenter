@@ -59,6 +59,13 @@ def test_update_accepts_the_pre_rename_origin():
     assert installer._is_official_origin(app, "git@github.com:plumbnote/plumbdoctor.git")
     assert not installer._is_official_origin(app, "https://github.com/evil/plumbdoctor.git")
     assert not installer._is_official_origin(app, "https://github.com/plumbnote/plumbdoctor.evil.example/x")
+    assert installer._is_official_origin(app, "ssh://git@github.com/plumbnote/plumbdoctor.git")
+    assert installer._is_official_origin(app, "ssh://github.com/plumbnote/plumbdoctor")
+    for bad in ("ssh://git@github.com.evil.example/plumbnote/plumbdoctor.git",
+                "ssh://git@evilgithub.com/plumbnote/plumbdoctor.git",
+                "ssh://git@github.com/evil/plumbdoctor.git",
+                "ssh://git@github.com@evil.example/plumbnote/plumbdoctor.git"):
+        assert not installer._is_official_origin(app, bad), bad
 
 
 def test_uninstall_removes_a_clean_checkout(local_remote):

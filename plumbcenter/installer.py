@@ -89,7 +89,8 @@ def _is_official_origin(app: AppSpec, origin: str) -> bool:
     if got == _norm_url(clone_url_for(app)):
         return True
     repos = [app.repo.lower()] + [r for r in LEGACY_REPOS if r.endswith("/" + app.id)]
-    return any(got in (f"https://github.com/{repo}", f"git@github.com:{repo}") for repo in repos)
+    return any(got in (f"https://github.com/{repo}", f"git@github.com:{repo}", f"ssh://github.com/{repo}")
+               for repo in repos)
 
 
 def origin_problem(app: AppSpec, checkout: Path) -> Optional[str]:
