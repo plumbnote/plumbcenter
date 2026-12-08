@@ -5,6 +5,9 @@ are when each version was prepared on `main`.
 
 ## 1.2.0 - unreleased
 
+### Upgrade notes (breaking)
+- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"). Every failed command (`install` of an installed app, `uninstall` refused or cancelled, `run` of an app that is not installed or whose action failed, `update --all` when any app fails, `providers set-key` or `set-default` errors, any other error) now exits `2` (was `1`). `1` is no longer used.
+
 ### Added
 
 - **Uninstall** (`plumbcenter uninstall <app>`, and an Uninstall button on each installed card). It asks first, refuses while the app is running, and refuses to delete uncommitted changes, unpushed commits and stashes unless `--force`, git-ignored files such as `.env` unless `--delete-ignored`, and folders the hub did not install unless `--foreign`.

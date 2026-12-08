@@ -13,7 +13,7 @@ from .installer import (InstallError, UnknownAppError, clone_url_for, install as
 from .registry import AppSpec, get_app, REGISTRY
 
 
-def _fail(message: str, code: int = 1) -> int:
+def _fail(message: str, code: int = 2) -> int:
     """Print one line to stderr (no traceback) and return exit code."""
     print(f"plumbcenter: {message}", file=sys.stderr)
     return code
@@ -174,7 +174,7 @@ def _cmd_update(args) -> int:
             except InstallError as e:
                 print(f"plumbcenter: {st.id}: {e}", file=sys.stderr)
                 failures += 1
-        return 1 if failures else 0
+        return 2 if failures else 0
     if not args.app:
         return _fail("update needs an app id or --all", code=2)
     try:
@@ -460,7 +460,7 @@ def _cmd_providers_set_key(args) -> int:
         if store.get_key(args.provider) != key:   # a backend that accepts and forgets
             return _fail("the credential store did not keep the key; check `plumbcenter gui` > Diagnostics")
     except ProviderError as exc:
-        return _fail(str(exc), code=2 if str(exc).startswith("unknown ") else 1)
+        return _fail(str(exc), code=2)
     print(f"key saved for {args.provider.strip().lower()} (encrypted by the OS credential store, never written to providers.json)")
     return 0
 
@@ -482,8 +482,7 @@ def _cmd_providers_set_default(args) -> int:
     try:
         ProviderStore().set_default(args.app, provider_id)
     except ProviderError as exc:
-        code = 2 if str(exc).startswith("unknown ") else 1
-        return _fail(str(exc), code=code)
+        return _fail(str(exc))
     if provider_id is None:
         print(f"default cleared: {args.app.strip().lower()}")
     else:
@@ -492,7 +491,10 @@ def _cmd_providers_set_default(args) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="plumbcenter", description="PlumbCenter hub CLI")
+    parser = argparse.ArgumentParser(
+        prog="plumbcenter", description="PlumbCenter hub CLI",
+        epilog="exit codes (shared by all Plumb apps): 0 success; 1 the check ran and found something "
+               "(not used here); 2 could not do it (usage, unknown app, failed command); 130 interrupted.")
     parser.add_argument("--version", action="version", version=f"plumbcenter {__version__}")
     parser.add_argument("--root", dest="root", default=None,
                         help="folder that holds the app checkouts (default: $PLUMBCENTER_HOME; else, "

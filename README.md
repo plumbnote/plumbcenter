@@ -83,7 +83,18 @@ launch and Set up stop with a message saying which version is needed.
 | `plumbcenter providers set-default <app> <provider\|none>` | Per-app default provider |
 | `plumbcenter diagnostics [file.json\|file.zip]` | Write a redacted diagnostics bundle |
 
-Exit codes: `0` ok, `1` the command failed, `2` usage error or unknown app.
+Exit codes, the same in every Plumb app:
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | The check ran and found something (a broken handoff, a rejected or unconfirmed repair, a failed gate). |
+| 2 | Could not do it: wrong command line, or bad, missing, empty or corrupt input, an unknown app, or the operation or fetch failed. |
+| 3 | PlumbGate only: the call is held for approval. |
+| 4 | PlumbGate only: the call is denied. |
+| 130 | Interrupted (Ctrl+C). |
+
+In this CLI every failure (usage error, unknown app, failed install, update or run) exits `2`; `1` is not used.
 
 ## Providers
 

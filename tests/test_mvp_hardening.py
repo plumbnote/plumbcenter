@@ -103,7 +103,7 @@ def test_uninstall_refuses_a_running_app(local_remote, monkeypatch):
 
 def test_cli_uninstall_needs_confirmation(local_remote, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _prompt: "n")
-    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor"]) == 1
+    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor"]) == 2
     assert (local_remote / "plumbdoctor").exists()
     assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes"]) == 0
     assert not (local_remote / "plumbdoctor").exists()
@@ -217,7 +217,7 @@ def test_set_key_fails_loudly_when_the_backend_forgets_the_key(tmp_path, monkeyp
     monkeypatch.setattr(store, "default_backend", Forgetful)
     monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
     monkeypatch.setattr(sys, "stdin", io.StringIO("sk-test-0123456789abcdef\n"))
-    assert cli.main(["providers", "set-key", "openai"]) == 1
+    assert cli.main(["providers", "set-key", "openai"]) == 2
     err = capsys.readouterr().err
     assert "did not keep the key" in err and "sk-test" not in err
 
@@ -289,7 +289,7 @@ def test_uninstall_refuses_ignored_user_files_and_names_them(local_remote):
 
 def test_cli_uninstall_delete_ignored_flag(local_remote, capsys):
     _add_ignored_user_data(local_remote / "plumbdoctor")
-    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes"]) == 1
+    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes"]) == 2
     assert ".env" in capsys.readouterr().err
     assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes", "--delete-ignored"]) == 0
 

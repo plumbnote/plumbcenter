@@ -341,4 +341,16 @@ def test_cli_install_pins_the_latest_release(tagged_remote, monkeypatch, capsys)
     assert asked == ["plumbnote/plumbdoctor"] and "v1.0.0 at" in capsys.readouterr().out
     assert not (tagged_remote / "plumbdoctor" / "released.txt").exists()
     # Already installed: refused before any GitHub request.
-    assert cli.main(["--root", str(tagged_remote), "install", "plumbdoctor"]) == 1 and len(asked) == 1
+    assert cli.main(["--root", str(tagged_remote), "install", "plumbdoctor"]) == 2 and len(asked) == 1
+
+
+def test_update_all_exits_2_when_any_update_fails(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "hub"
+    make_checkout(root / "plumbdoctor", "plumbdoctor")
+
+    def boom(*_a, **_k):
+        raise InstallError("cannot reach the remote")
+
+    monkeypatch.setattr(cli, "_update", boom)
+    assert cli.main(["--root", str(root), "update", "--all", "--main"]) == 2
+    assert "cannot reach the remote" in capsys.readouterr().err
