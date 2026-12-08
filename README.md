@@ -2,7 +2,7 @@
 
 One window (and one CLI) for the Plumbnote open-source apps: see what exists, install it,
 launch it, update it, remove it, and enter your AI provider keys once for all of them.
-For anyone trying PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout or PlumbStudio.
+For anyone trying PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio or PlumbBridge.
 
 ## Try it in two minutes
 
@@ -11,7 +11,7 @@ Needs Python 3.11+ (the hub runs on 3.9, PlumbDoctor needs 3.11) and git. No acc
 ```sh
 pip install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
 plumbcenter list                      # the catalogue: nothing installed yet
-plumbcenter install plumbdoctor       # git clone from github.com/plumbnote into ~/.plumbnote/apps
+plumbcenter install plumbdoctor       # clone its latest release tag into ~/.plumbnote/apps
 plumbcenter run plumbdoctor demo      # the app's bundled demo, output in your terminal
 plumbcenter start plumbdoctor         # launch the app window; `plumbcenter ps` / `stop plumbdoctor`
 plumbcenter uninstall plumbdoctor     # asks first; refuses if the folder holds anything of yours
@@ -39,15 +39,19 @@ rights, does not edit your shell profile, and does not run a downloaded binary. 
 plumbcenter gui
 ```
 
+The installers install PlumbCenter's `main` branch: PlumbCenter itself has no tagged release
+yet. Pin another branch or a tag with `PLUMBCENTER_REF` (shell) or `-Ref` (PowerShell).
+
 Prefer to manage it yourself? `pipx install
 "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"` (or
-`pip install -e ".[dev]"` for development), or download the Windows `.exe` zip from
-[Releases](https://github.com/plumbnote/plumbcenter/releases/latest).
+`pip install -e ".[dev]"` for development). There is no Windows `.exe` download yet: it will be
+attached to the first GitHub release.
 
 ![Apps page](docs/screenshots/apps-dark.png)
 
-Version 1.2.0 (prepared, not yet released). Python 3.9+. The hub UI is PySide6. Provider API keys go in the OS keyring
-(`keyring`, with a per-user DPAPI file fallback on Windows). Keys are never written to
+Version 1.2.0 (prepared, not yet released; no PlumbCenter version has been tagged yet). Python 3.9+. The hub UI is PySide6. Provider API keys go in the OS keyring
+(service `plumbnote`, username = the provider id, as PlumbDoctor and PlumbStudio read it; on
+Windows without a keyring, a per-user DPAPI file `secrets/<id>.bin`). Keys are never written to
 `providers.json`, logs, or the screen.
 
 `plumbcenter-gui` is the windowed entry point. Apps are git checkouts in `~/.plumbnote/apps`
@@ -57,7 +61,8 @@ Provider settings live in `~/.plumbnote/providers.json` (`PLUMBNOTE_HOME`).
 
 An app launches with PlumbCenter's own Python, which already has Qt and keyring. **Set up** is
 optional: it gives the app its own `.venv` (`pip install -e .`), or runs `npm ci` for PlumbCheck.
-PlumbCheck needs Node.js 22+.
+PlumbCheck needs Node.js 22+. If the Python found is older than the app's `requires-python`,
+launch and Set up stop with a message saying which version is needed.
 
 ## Commands
 
@@ -67,7 +72,7 @@ PlumbCheck needs Node.js 22+.
 | `plumbcenter list [--json] [--remote]` | Catalog and install status |
 | `plumbcenter info <app>` | One app |
 | `plumbcenter --version` | Print the version |
-| `plumbcenter install <app>` / `update <app>` / `update --all` | Clone or fast-forward |
+| `plumbcenter install <app>` / `update <app>` / `update --all` | Clone or fast-forward to the app's latest GitHub release tag (the default branch when it has no release). `--tag vX.Y.Z` picks a tag, `--main` follows the default branch |
 | `plumbcenter uninstall <app> [--yes] [--force] [--delete-ignored] [--foreign]` | Delete the checkout. Refuses uncommitted or unpushed work (`--force`), git-ignored files such as `.env` (`--delete-ignored`), and folders the hub did not install (`--foreign`) |
 | `plumbcenter updates [--json] [--refresh]` | Cached update metadata; `--refresh` checks GitHub |
 | `plumbcenter run <app> [demo]` | Run a short action |
@@ -104,9 +109,13 @@ See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format
 
 ## Updates, processes, provider health
 
-- **Updates** checks GitHub Releases for the hub and every app. Update an installed app, install a missing one,
-  or download the hub's release zip (checksum verified when published). The last check is cached locally with
-  release dates and asset names; `plumbcenter updates` prints it without network. Nothing runs without you.
+- **Updates** checks GitHub Releases for the hub and every app. Update an installed app or install a missing
+  one: both go to the release tag shown (the default branch only when an app has no release), and the result
+  names the commit. A checkout past its release (installed from the default branch) shows "Not a release",
+  never "Up to date". On Windows, Download saves the hub's release zip only when the release publishes a
+  SHA-256 and the file matches it. That proves the file was not damaged or swapped in transit, not who built
+  it: the exe is not code-signed. The last check is cached locally; `plumbcenter updates` prints it without
+  network. Nothing runs without you.
 - **Processes** lists apps you started from the hub: stop, restart, open, and tail the log live.
 - **Providers > Provider health** pings each enabled provider and shows latency; quota appears only where the
   provider exposes it (OpenRouter today). Each sweep is added to a redacted local history so flapping providers
@@ -118,7 +127,8 @@ See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format
 - **Diagnostics > Export bundle** makes a redacted `.zip`/`.json` you can attach to a bug report. Review it first.
 - A **system tray** icon offers quick launch for installed apps when the OS has a tray.
 
-Releases: push a `vX.Y.Z` tag and the `Release` workflow builds the Windows exe and publishes it. See
+Releases: no PlumbCenter release has been published yet. When the maintainer pushes a `vX.Y.Z` tag,
+the `Release` workflow builds the Windows exe and publishes it with a `.sha256` file. See
 [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Screenshots
@@ -143,10 +153,11 @@ sentinel `sk-test-SENTINEL`.
 ## Safety
 
 - Only `https://github.com/plumbnote/<app>.git` is cloned, and nothing runs through a shell.
-- `update` refuses a dirty checkout, refuses a checkout whose `origin` is not the official repository or whose branch tracks another remote, and only fast-forwards to `origin/<branch>`.
-- `uninstall` asks first and refuses while the app runs. It only deletes folders the hub cloned itself (`--foreign` overrides; when you run the hub from a source clone, the sibling folders are your own checkouts). It refuses uncommitted changes, unpushed commits on any branch or a detached HEAD, and stashes (`--force` overrides), and git-ignored files outside `.venv`, `node_modules` and build caches, such as `.env` or a local database (`--delete-ignored` overrides; the GUI lists the files and asks a second time). Provider keys and `~/.plumbnote` settings are never touched.
-- Installing an app means running its code. The hub fetches it over HTTPS from the official repository; it does not verify commit signatures.
-- **Set up** runs `pip install -e .` in `<app>/.venv` (or `-r requirements.txt`), and `npm ci --ignore-scripts` for a Node app.
+- Run, start (Launch) and Set up refuse any checkout whose `origin` is not the official repository, so a stranger's folder that happens to be called `plumbgate` next to a source clone is never executed. Credentials in an origin URL (`https://user:token@...`) are removed before it is compared or shown.
+- `update` refuses a dirty checkout, refuses a checkout whose `origin` is not the official repository or whose branch tracks another remote, and only fast-forwards (to the release tag, or `origin/<branch>`). A failed fetch stops the update.
+- `uninstall` asks first and refuses while the app runs. It only deletes folders the hub cloned itself (`--foreign` overrides; when you run the hub from a source clone, the sibling folders are your own checkouts). It refuses uncommitted changes, unpushed commits on any branch or a detached HEAD, and stashes (`--force` overrides), and git-ignored files other than rebuildable caches (`.venv`, `build/`, `dist/` and similar at the top of the checkout; `node_modules`, `__pycache__` anywhere), such as `.env` or a local database, even inside a folder called `dist` (`--delete-ignored` overrides; the GUI lists the files, asks a second time, and refuses if new files appeared since). Provider keys and `~/.plumbnote` settings are never touched.
+- Installing an app means running its code. The hub fetches it over HTTPS from the official repository; it does not verify commit or tag signatures. The GUI asks before Install and before Set up.
+- **Set up** trusts the app and its dependencies: it runs `pip install -e .` in `<app>/.venv` (or `-r requirements.txt`), which resolves unpinned packages from PyPI and runs their build scripts, and `npm ci` for a Node app. `--ignore-scripts` only skips npm install scripts; the app's own code still runs when you launch it.
 - API keys are entered in the GUI or through `providers set-key` (prompt or stdin). They are never accepted as command-line arguments and are not passed to the apps the hub starts; each app reads the OS keyring itself.
 - The hub opens no network listener. Long-running apps you start (for example PlumbCheck Studio) are separate processes that choose their own port.
 - Logs can hold private launch links (PlumbCheck Studio prints a session token). The log viewer shows raw output, so do not share screenshots or copies of logs.

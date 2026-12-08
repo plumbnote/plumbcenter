@@ -1,5 +1,8 @@
 # Changelog
 
+No PlumbCenter version has been tagged or published as a GitHub Release yet. The dates below
+are when each version was prepared on `main`.
+
 ## 1.2.0 - unreleased
 
 ### Added
@@ -18,13 +21,33 @@
 - Error toasts stay until dismissed. Install, update and uninstall errors say what to do next.
 - A freshly installed app is "Healthy" (a missing `.venv` is no longer a warning). The Apps filters are All / Installed / Available.
 
+### Security
+
+- Run, Launch and Set up only run checkouts whose `origin` is the official repository. Before, any folder with an app's name under the apps folder (for a source clone: its parent folder) was executed.
+- Credentials in a checkout's origin URL are removed before comparison and from every error message; the diagnostics redactor also scrubs `scheme://user:pass@`.
+- Install and update go to the app's latest GitHub release tag (default branch only when there is no release; `--tag` / `--main` on the CLI) and report the commit. "Update to vX" no longer pulls whatever is on `main`. A checkout past its release shows "Not a release", not "Up to date".
+- The hub's own download needs a published SHA-256 (fails closed without one), is Windows-only, and gets the Mark-of-the-Web. The UI says this checks integrity, not authorship (the exe is not code-signed).
+- The GUI asks before Install and Set up, and names what they download and run.
+- Provider keys are stored under the contract name (keyring username and DPAPI file `secrets/<id>.bin` = the provider id), which PlumbDoctor and PlumbStudio read. Keys saved by earlier versions as `provider.<id>` are moved on first read. `providers.json` records the backend actually used (`keyring` or `dpapi`).
+
 ### Fixed
 
+- Uninstall deleted git-ignored user files inside folders named `dist`, `build`, `.cache` and the like (for example `exports/dist/customers.db`) without `--delete-ignored`. Only top-level build folders count as caches now. Files created after the GUI's second prompt make the uninstall refuse.
+- `update` merged even when `git fetch` failed.
+- A timed-out `run` left the app's child processes running (Windows venv launchers); the whole tree is killed now.
+- The process table could lose a record when the GUI and CLI wrote it at the same time; writes are serialised with a lock file.
+- Health said "Healthy" in the packaged exe when Python was missing. Apps whose `requires-python` is newer than the Python found are refused with a clear message.
+- `stop` on an app that is not running said "stopped"; it now says it was not running.
+- `updates --refresh` ignored `--root`.
+- `github_metadata` cached failures for 10 minutes and made a second request after the first failed.
+- A pip-installed hub inside some other project's repo reported that repo's git state as its own.
+- The one-line installers 404'd when `-Ref`/`PLUMBCENTER_REF` was a tag.
+- The window title repeated "PlumbCenter".
 - A failed `git clone` crashed with `'NoneType' object has no attribute 'exists'` instead of showing git's error.
 - The Updates page said "installed version unknown" for apps that are simply not installed.
 - With keyring's null backend selected, a saved API key was silently dropped. The hub now falls back to the per-user DPAPI file, and `providers set-key` fails if the key cannot be read back.
 
-## 1.1.0 - 2026-11-30
+## 1.1.0 - prepared 2026-11-30, never tagged
 
 ### Added
 
@@ -41,7 +64,7 @@
 - **Updates page**: checks GitHub Releases for PlumbCenter and the seven Plumbnote apps (`plumbcenter/updater.py`). One click updates an installed app (`git pull --ff-only`, refuses a dirty tree), installs a missing one, or downloads the hub's release zip and verifies its SHA-256. Downloads go only to GitHub hosts over HTTPS, are size-capped, and are never executed.
 - **Processes page**: live table of apps started from the hub, with Stop, Restart, Open and a live log tail. New `runner.restart`.
 - **Provider health card** on the Providers page: pings each enabled provider in parallel and shows latency, plus a quota line where the provider exposes one (OpenRouter). Other providers say "not exposed" rather than guessing.
-- `.github/workflows/release.yml`: pushing a `vX.Y.Z` tag runs the tests, builds and smoke-tests the exe, and publishes the zip and a `.sha256` file to a GitHub Release.
+- `.github/workflows/release.yml`: pushing a `vX.Y.Z` tag runs the tests, builds and smoke-tests the exe, and publishes the zip and a `.sha256` file to a GitHub Release. (No tag has been pushed yet.)
 - `CONTRIBUTING.md` and `SECURITY.md`.
 - `packaging/build.ps1` reads the version from `plumbcenter/__init__.py` and writes a `.sha256` sidecar; `tests/test_version_consistency.py` keeps the version strings in sync.
 
@@ -52,7 +75,7 @@
 - The shared settings file wins over the hub's own saved theme at startup.
 - Tests run against a throwaway `PLUMBNOTE_HOME` so they never touch the real `~/.plumbnote`.
 
-## 1.0.0 - 2026-11-26
+## 1.0.0 - prepared 2026-11-26, never tagged
 
 ### Added
 

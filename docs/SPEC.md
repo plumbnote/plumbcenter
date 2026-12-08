@@ -1,5 +1,10 @@
 # PlumbCenter MVP spec (OSS-CENTER-001)
 
+> **Historical.** This is the original build spec and is out of date: PlumbCenter now needs
+> Python 3.9+ and depends on PySide6-Essentials and keyring, `remote_state` was removed, and
+> run/start/set-up refuse checkouts whose origin is not the official repository. The README
+> and the code are the current reference.
+
 Python 3.8+, **standard library only** (matches the sibling apps), tests with `unittest`
 (`python -m unittest discover -s tests`). Windows is the primary platform; code must also
 work on POSIX. Never use `shell=True`; always pass argv lists. `plumbcenter/registry.py` and
