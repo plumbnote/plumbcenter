@@ -21,8 +21,8 @@ def test_apps_page_reflects_temp_workspace(qapp, isolated_settings, temp_workspa
 
     try:
         apps = win.apps_page
-        assert len(apps._cards) == len(REGISTRY) == 7
-        assert "2/7 installed" in apps.summary_badge.text()
+        assert len(apps._cards) == len(REGISTRY) == 6
+        assert "2/6 installed" in apps.summary_badge.text()
 
         pc_card = apps._cards["plumbcheck"]
         assert pc_card.install_btn.isHidden() is True
@@ -35,6 +35,64 @@ def test_apps_page_reflects_temp_workspace(qapp, isolated_settings, temp_workspa
         apps._set_filter("installed")
         visible = [c for c in apps._cards.values() if not c.isHidden()]
         assert len(visible) == 2
+        apps._set_filter("available")
+        assert len([c for c in apps._cards.values() if not c.isHidden()]) == 4
+
+        # Installed vs available: uninstall only where there is something to remove.
+        assert pc_card.uninstall_btn.isHidden() is False
+        assert code_card.uninstall_btn.isHidden() is True
+        dr_card = apps._cards["plumbdoctor"]
+        assert dr_card.primary_action_btn.text() == "Launch"
+
+        # A running desktop app has nothing to "open": the button says so and Uninstall hides.
+        dr_card.update_state(apps._statuses["plumbdoctor"], running_proc={"action": "app", "url": None})
+        assert dr_card.primary_action_btn.text() == "Running" and not dr_card.primary_action_btn.isEnabled()
+        assert dr_card.uninstall_btn.isHidden() is True
+    finally:
+        win.close()
+
+
+def test_uninstall_asks_first_and_cancel_keeps_the_checkout(qapp, isolated_settings, temp_workspace,
+                                                            provider_store, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    isolated_settings.setValue("workspace/root", str(temp_workspace))
+    win = MainWindow(settings=isolated_settings, provider_store=provider_store)
+    win.show()
+    wait_for_background(150)
+    try:
+        asked = []
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(self.informativeText()) or 0)
+        monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: None)   # dismissed = cancel
+        win.apps_page._on_uninstall("plumbdoctor")
+        wait_for_background(150)
+        assert asked and str(temp_workspace / "plumbdoctor") in asked[0]
+        assert (temp_workspace / "plumbdoctor").is_dir()
+    finally:
+        win.close()
+
+
+def test_uninstall_lists_ignored_files_and_asks_a_second_time(qapp, isolated_settings, temp_workspace,
+                                                              provider_store, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from plumbcenter import installer
+
+    isolated_settings.setValue("workspace/root", str(temp_workspace))
+    win = MainWindow(settings=isolated_settings, provider_store=provider_store)
+    win.show()
+    wait_for_background(150)
+    try:
+        asked, deleted = [], []
+        monkeypatch.setattr(installer, "ignored_user_files", lambda app_id, root=None: [".env", "data/"])
+        monkeypatch.setattr(installer, "uninstall", lambda *a, **k: deleted.append(k))
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(self.informativeText()) or 0)
+        # Confirm the first dialog, dismiss the second.
+        monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: next(
+            (b for b in self.buttons() if b.text() == "Uninstall"), None))
+        win.apps_page._on_uninstall("plumbdoctor")
+        wait_for_background(150)
+        assert len(asked) == 2 and ".env" in asked[1] and "data/" in asked[1]
+        assert deleted == []
     finally:
         win.close()
 

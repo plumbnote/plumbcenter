@@ -1,21 +1,35 @@
 # PlumbCenter
 
-Desktop hub for the Plumbnote open-source apps. Discover, install, update, set up, and run
-PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio, and PlumbBridge from
-one window.
+One window (and one CLI) for the Plumbnote open-source apps: see what exists, install it,
+launch it, update it, remove it, and enter your AI provider keys once for all of them.
+For anyone trying PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout or PlumbStudio.
+
+## Try it in two minutes
+
+Needs Python 3.11+ (the hub runs on 3.9, PlumbDoctor needs 3.11) and git. No account and no API key.
+
+```sh
+pip install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
+plumbcenter list                      # the catalogue: nothing installed yet
+plumbcenter install plumbdoctor       # git clone from github.com/plumbnote into ~/.plumbnote/apps
+plumbcenter run plumbdoctor demo      # the app's bundled demo, output in your terminal
+plumbcenter start plumbdoctor         # launch the app window; `plumbcenter ps` / `stop plumbdoctor`
+plumbcenter uninstall plumbdoctor     # asks first; refuses if the folder holds anything of yours
+plumbcenter gui                       # the same, with buttons
+```
 
 ## Install (one line)
 
 **Windows PowerShell**
 
 ```powershell
-irm https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
 ```
 
 **macOS / Linux**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh | sh
 ```
 
 The installer prefers `pipx`, then `uv`, then a private virtualenv. It never needs sudo or admin
@@ -26,19 +40,24 @@ plumbcenter gui
 ```
 
 Prefer to manage it yourself? `pipx install
-"plumbcenter @ https://github.com/stepan4002/plumbcenter/archive/refs/heads/main.tar.gz"` (or
+"plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"` (or
 `pip install -e ".[dev]"` for development), or download the Windows `.exe` zip from
-[Releases](https://github.com/stepan4002/plumbcenter/releases/latest).
+[Releases](https://github.com/plumbnote/plumbcenter/releases/latest).
 
 ![Apps page](docs/screenshots/apps-dark.png)
 
-Version 1.1.0. Python 3.9+. The hub UI is PySide6. Provider API keys go in the OS keyring
+Version 1.2.0 (prepared, not yet released). Python 3.9+. The hub UI is PySide6. Provider API keys go in the OS keyring
 (`keyring`, with a per-user DPAPI file fallback on Windows). Keys are never written to
 `providers.json`, logs, or the screen.
 
-`plumbcenter-gui` is the windowed entry point. Apps are sibling folders of this repo
-(`../plumbcheck`, `../plumbdoctor`, ...). Point at another folder with `--root DIR` or
-`PLUMBCENTER_HOME`. Provider settings live in `~/.plumbnote/providers.json` (`PLUMBNOTE_HOME`).
+`plumbcenter-gui` is the windowed entry point. Apps are git checkouts in `~/.plumbnote/apps`
+(when you run PlumbCenter from a clone of this repo: the clone's sibling folders, e.g.
+`../plumbdoctor`). Point at another folder with `--root DIR`, `PLUMBCENTER_HOME`, or Settings.
+Provider settings live in `~/.plumbnote/providers.json` (`PLUMBNOTE_HOME`).
+
+An app launches with PlumbCenter's own Python, which already has Qt and keyring. **Set up** is
+optional: it gives the app its own `.venv` (`pip install -e .`), or runs `npm ci` for PlumbCheck.
+PlumbCheck needs Node.js 22+.
 
 ## Commands
 
@@ -47,13 +66,17 @@ Version 1.1.0. Python 3.9+. The hub UI is PySide6. Provider API keys go in the O
 | `plumbcenter gui [--minimized] [--check-updates]` | Open the desktop hub; optionally start minimized or check updates on launch |
 | `plumbcenter list [--json] [--remote]` | Catalog and install status |
 | `plumbcenter info <app>` | One app |
+| `plumbcenter --version` | Print the version |
 | `plumbcenter install <app>` / `update <app>` / `update --all` | Clone or fast-forward |
+| `plumbcenter uninstall <app> [--yes] [--force] [--delete-ignored] [--foreign]` | Delete the checkout. Refuses uncommitted or unpushed work (`--force`), git-ignored files such as `.env` (`--delete-ignored`), and folders the hub did not install (`--foreign`) |
 | `plumbcenter updates [--json] [--refresh]` | Cached update metadata; `--refresh` checks GitHub |
 | `plumbcenter run <app> [demo]` | Run a short action |
 | `plumbcenter start` / `stop` / `ps` / `logs` / `open` | Long-running actions |
 | `plumbcenter providers list [--json]` | Providers. Keys are never printed |
 | `plumbcenter providers health [--json] [--history N]` | Ping enabled providers and record history |
+| `plumbcenter providers set-key <provider>` | Save an API key from a hidden prompt or piped stdin (never an argument) |
 | `plumbcenter providers set-default <app> <provider\|none>` | Per-app default provider |
+| `plumbcenter diagnostics [file.json\|file.zip]` | Write a redacted diagnostics bundle |
 
 Exit codes: `0` ok, `1` the command failed, `2` usage error or unknown app.
 
@@ -69,12 +92,14 @@ two limits are noted on the probe result.
 
 | App | Found and launched by the hub | Reads `~/.plumbnote/providers.json` |
 |---|---|---|
-| PlumbCheck, PlumbBridge | yes | not applicable (no AI calls) |
-| PlumbDoctor | yes (`demo`) | yes: default provider and key from keyring service `plumbnote` |
-| PlumbStudio | yes (`demo`) | yes |
-| PlumbGate | yes (`demo`) | metadata only, never keys |
-| PlumbCode | yes (catalog, no launch yet) | yes (`plumbcode wizard`) |
-| PlumbScout | yes (`demo`) | not yet |
+| PlumbCheck | yes (`studio`, `demo`; needs Node.js) | not applicable |
+| PlumbDoctor | yes (`app` window, `demo`) | yes: default provider and key from keyring service `plumbnote` |
+| PlumbStudio | yes (`app` window, `demo`) | yes |
+| PlumbGate | yes (`app` window, `demo`) | metadata only, never keys |
+| PlumbCode | yes (`demo`; it is a CLI, there is no window) | yes (`plumbcode wizard`) |
+| PlumbScout | yes (`app` window, `demo`) | not yet |
+
+PlumbBridge is not in the catalogue: its repository is private, so the hub cannot install it.
 
 See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format.
 
@@ -118,9 +143,12 @@ sentinel `sk-test-SENTINEL`.
 
 ## Safety
 
-- Only registry URLs are cloned, and nothing runs through a shell.
-- `update` refuses a dirty checkout and only fast-forwards.
-- `setup_venv` creates `<app>/.venv` and, when `requirements.txt` exists, runs `pip install -r` on that file. It does not run other scripts.
+- Only `https://github.com/plumbnote/<app>.git` is cloned, and nothing runs through a shell.
+- `update` refuses a dirty checkout, refuses a checkout whose `origin` is not the official repository or whose branch tracks another remote, and only fast-forwards to `origin/<branch>`.
+- `uninstall` asks first and refuses while the app runs. It only deletes folders the hub cloned itself (`--foreign` overrides; when you run the hub from a source clone, the sibling folders are your own checkouts). It refuses uncommitted changes, unpushed commits on any branch or a detached HEAD, and stashes (`--force` overrides), and git-ignored files outside `.venv`, `node_modules` and build caches, such as `.env` or a local database (`--delete-ignored` overrides; the GUI lists the files and asks a second time). Provider keys and `~/.plumbnote` settings are never touched.
+- Installing an app means running its code. The hub fetches it over HTTPS from the official repository; it does not verify commit signatures.
+- **Set up** runs `pip install -e .` in `<app>/.venv` (or `-r requirements.txt`), and `npm ci --ignore-scripts` for a Node app.
+- API keys are entered in the GUI or through `providers set-key` (prompt or stdin). They are never accepted as command-line arguments and are not passed to the apps the hub starts; each app reads the OS keyring itself.
 - The hub opens no network listener. Long-running apps you start (for example PlumbCheck Studio) are separate processes that choose their own port.
 - Logs can hold private launch links (PlumbCheck Studio prints a session token). The log viewer shows raw output, so do not share screenshots or copies of logs.
 

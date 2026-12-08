@@ -44,7 +44,7 @@ class CrossAppSyncTest(unittest.TestCase):
         found = {s.id: s for s in discovery.scan(self.root)}
         for app in SIBLINGS + ("plumbcode",):
             self.assertTrue(found[app].installed, app)
-        self.assertFalse(found["plumbbridge"].installed)
+        self.assertNotIn("plumbbridge", found)   # private repo: not in the catalogue
 
     def test_siblings_read_shared_providers_json_without_key(self):
         self.store.configure("openai", api_key=SENTINEL, enabled=True, default_model="gpt-4.1-mini")
@@ -61,12 +61,13 @@ class CrossAppSyncTest(unittest.TestCase):
             if p.is_file():
                 self.assertNotIn(SENTINEL, p.read_text(encoding="utf-8", errors="replace"))
 
-    def test_plumbcode_is_catalog_only_but_gets_a_default(self):
+    def test_plumbcode_gets_a_default_and_a_failed_demo_is_reported_not_raised(self):
         self.store.set_default("plumbcode", "ollama")
         data = json.loads((self.home / "providers.json").read_text(encoding="utf-8"))
         self.assertEqual(data["defaults"]["plumbcode"], "ollama")
-        with self.assertRaises(runner.RunnerError):
-            runner.run_action("plumbcode", "demo", root=self.root)
+        result = runner.run_action("plumbcode", "demo", root=self.root)   # stub checkout has no package
+        self.assertFalse(result["ok"])
+        self.assertIn("plumbcode", result["output"])
 
 
 if __name__ == "__main__":

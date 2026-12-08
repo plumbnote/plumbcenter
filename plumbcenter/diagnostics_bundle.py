@@ -23,12 +23,13 @@ from .providers.catalog import PROVIDERS
 __all__ = ["Redactor", "build_bundle", "export_bundle"]
 
 _PATTERNS = (
-    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer ***"),
+    (re.compile(r"(?i)\b(Basic|Bearer)\s+[^\s\"']+"), r"\1 ***"),
     (re.compile(r"#auth=[0-9A-Za-z._-]+"), "#auth=***"),
     (re.compile(r"\b(?:sk|pk|gsk|xai|rk)[-_][A-Za-z0-9_-]{12,}"), "***"),
     (re.compile(r"\bAIza[0-9A-Za-z_-]{20,}"), "***"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "***"),
-    (re.compile(r"(?i)\b(api[_-]?key|token|secret|password|passwd|authorization)(\s*[=:]\s*)(?!\*\*\*)[^\s\"',;&]+"),
+    # Optional quotes around name and value: {"api_key": "..."} and {'password': '...'} too.
+    (re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)([\"']?\s*[=:]\s*[\"']?)(?!\*\*\*)[^\s\"',;&]+"),
      r"\1\2***"),
 )
 MAX_LOG_CHARS = 20000

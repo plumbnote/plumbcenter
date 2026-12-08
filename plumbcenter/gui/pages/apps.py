@@ -1,4 +1,4 @@
-"""Apps Hub page: Creative-Cloud-style card grid for the 7 Plumbnote apps."""
+"""Apps Hub page: card grid for the Plumbnote apps in the registry."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -79,7 +80,7 @@ def _try_get_provider_names(provider_store=None) -> Dict[str, str]:
 
 
 class AppsPage(QWidget):
-    """Main Apps hub page showing all 7 Plumbnote open-source apps."""
+    """Main Apps hub page: one card per installable Plumbnote app."""
 
     def __init__(
         self,
@@ -151,8 +152,7 @@ class AppsPage(QWidget):
         for key, label in (
             ("all", "All"),
             ("installed", "Installed"),
-            ("released", "Released"),
-            ("preview", "Preview"),
+            ("available", "Available"),
         ):
             btn = QPushButton(label, self)
             btn.setProperty("size", "sm")
@@ -188,6 +188,7 @@ class AppsPage(QWidget):
             card.stop_clicked.connect(self._on_stop_action)
             card.logs_clicked.connect(self._on_open_logs)
             card.open_folder_clicked.connect(self._on_open_folder)
+            card.uninstall_clicked.connect(self._on_uninstall)
             card.open_running_clicked.connect(self._on_open_running)
             card.provider_chip_clicked.connect(self._on_provider_chip)
             self._cards[spec.id] = card
@@ -242,10 +243,8 @@ class AppsPage(QWidget):
             matches_filter = True
             if self._filter_mode == "installed":
                 matches_filter = bool(st and st.installed)
-            elif self._filter_mode == "released":
-                matches_filter = spec.stage == "released"
-            elif self._filter_mode == "preview":
-                matches_filter = spec.stage == "preview"
+            elif self._filter_mode == "available":
+                matches_filter = not (st and st.installed)
 
             show = matches_query and matches_filter
             card.setVisible(show)
@@ -364,6 +363,57 @@ class AppsPage(QWidget):
             on_done=lambda: card.set_busy(False),
         )
 
+    def _on_uninstall(self, app_id: str) -> None:
+        card = self._cards[app_id]
+        st = self._statuses.get(app_id)
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(f"Uninstall {card.spec.name}")
+        box.setText(f"Delete {card.spec.name} from this computer?")
+        box.setInformativeText(
+            f"This deletes the folder {st.path if st else ''} including its .venv. "
+            "Your provider keys and shared settings are kept. "
+            "Nothing is deleted if the folder has uncommitted changes, unpushed commits or stashes, "
+            "or was not installed by PlumbCenter."
+        )
+        delete_btn = box.addButton("Uninstall", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        if box.clickedButton() is not delete_btn:
+            return
+        # Git-ignored files (.env, local databases) are user data: name them and ask again.
+        try:
+            ignored = installer.ignored_user_files(app_id, self._workspace_root)
+        except installer.InstallError as exc:
+            self._toast.error(f"Could not uninstall {card.spec.name}: {exc}")
+            return
+        if ignored:
+            box2 = QMessageBox(self)
+            box2.setIcon(QMessageBox.Icon.Critical)
+            box2.setWindowTitle(f"Delete your files in {card.spec.name}?")
+            box2.setText("This folder holds files that exist nowhere else. They will be permanently deleted:")
+            box2.setInformativeText("\n".join(ignored[:15]) + ("\n..." if len(ignored) > 15 else ""))
+            delete_files_btn = box2.addButton("Delete these files too", QMessageBox.ButtonRole.DestructiveRole)
+            box2.setDefaultButton(box2.addButton(QMessageBox.StandardButton.Cancel))
+            box2.exec()
+            if box2.clickedButton() is not delete_files_btn:
+                return
+        card.set_busy(True, "Uninstalling...")
+
+        def _on_ok(_res: dict) -> None:
+            self._toast.success(f"Uninstalled {card.spec.name}")
+            self.refresh()
+
+        run_in_background(
+            installer.uninstall,
+            app_id,
+            root=self._workspace_root,
+            delete_ignored=bool(ignored),
+            on_success=_on_ok,
+            on_error=lambda msg: self._toast.error(f"Could not uninstall {card.spec.name}: {msg}"),
+            on_done=lambda: card.set_busy(False),
+        )
+
     def _on_update(self, app_id: str) -> None:
         card = self._cards[app_id]
         card.set_busy(True, "Fetching & updating...")
@@ -455,7 +505,7 @@ class AppsPage(QWidget):
         root_path = self._workspace_root
 
         def _on_ok(_res: dict) -> None:
-            self._toast.success(f"Started {card.spec.name} ({action_name})")
+            self._toast.success(f"Launched {card.spec.name}")
             self.refresh()
 
         def _on_err(msg: str) -> None:

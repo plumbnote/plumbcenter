@@ -7,8 +7,9 @@ import json
 import sys
 from typing import List, Optional
 
-from . import discovery
-from .installer import InstallError, UnknownAppError, clone_url_for, install as _install, update as _update
+from . import __version__, discovery
+from .installer import (InstallError, UnknownAppError, clone_url_for, install as _install,
+                        uninstall as _uninstall, update as _update)
 from .registry import AppSpec, get_app, REGISTRY
 
 
@@ -123,6 +124,25 @@ def _cmd_install(args) -> int:
     return 0
 
 
+def _cmd_uninstall(args) -> int:
+    root = discovery.hub_root(args.root)
+    try:
+        if not args.yes:
+            st = discovery.get_status(args.app, root)
+            if st.installed and input(f"Delete {st.path}? [y/N] ").strip().lower() not in ("y", "yes"):
+                return _fail("cancelled")
+        result = _uninstall(args.app, root, force=args.force, delete_ignored=args.delete_ignored,
+                            foreign=args.foreign)
+    except (KeyError, UnknownAppError):
+        return _fail(f"unknown app: {args.app}", code=2)
+    except EOFError:
+        return _fail("no confirmation given; pass --yes to uninstall without a prompt")
+    except InstallError as e:
+        return _fail(str(e))
+    print(f"uninstalled: {result['app']} (deleted {result['path']})")
+    return 0
+
+
 def _cmd_update(args) -> int:
     root = discovery.hub_root(args.root)
     if args.all:
@@ -197,7 +217,10 @@ def _cmd_start(args) -> int:
     except runner_mod.RunnerError as e:
         return _fail(str(e))
     print(f"started {app.id}/{name} (pid {result['pid']}), log: {result['log']}")
-    print("tip: `plumbcenter ps` shows the URL once the app prints it")
+    if app.action(name).url_pattern:
+        print("tip: `plumbcenter ps` shows the URL once the app prints it")
+    else:
+        print(f"tip: `plumbcenter stop {app.id}` closes it")
     return 0
 
 
@@ -403,6 +426,36 @@ def _cmd_providers_list(args) -> int:
     return 0
 
 
+def _cmd_providers_set_key(args) -> int:
+    """Read the key from a hidden prompt or piped stdin. Never from argv (shell history, process lists)."""
+    import getpass
+
+    from .providers.store import ProviderError, ProviderStore
+
+    try:
+        key = (getpass.getpass(f"API key for {args.provider}: ") if sys.stdin.isatty()
+               else sys.stdin.readline()).strip()
+        if not key:
+            return _fail("no key given")
+        store = ProviderStore()
+        store.configure(args.provider, api_key=key, enabled=True)
+        if store.get_key(args.provider) != key:   # a backend that accepts and forgets
+            return _fail("the credential store did not keep the key; check `plumbcenter gui` > Diagnostics")
+    except ProviderError as exc:
+        return _fail(str(exc), code=2 if str(exc).startswith("unknown ") else 1)
+    print(f"key saved for {args.provider.strip().lower()} (encrypted by the OS credential store, never written to providers.json)")
+    return 0
+
+
+def _cmd_diagnostics(args) -> int:
+    from .diagnostics_bundle import export_bundle
+    from .providers.store import ProviderStore
+
+    res = export_bundle(args.out, root=discovery.hub_root(args.root), store=ProviderStore())
+    print(f"wrote {res['path']} ({res['bytes']} bytes); keys, tokens and your home path are redacted")
+    return 0
+
+
 def _cmd_providers_set_default(args) -> int:
     from .providers.store import ProviderError, ProviderStore
 
@@ -422,7 +475,10 @@ def _cmd_providers_set_default(args) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="plumbcenter", description="PlumbCenter hub CLI")
-    parser.add_argument("--root", dest="root", default=None, help="override hub root directory")
+    parser.add_argument("--version", action="version", version=f"plumbcenter {__version__}")
+    parser.add_argument("--root", dest="root", default=None,
+                        help="folder that holds the app checkouts (default: $PLUMBCENTER_HOME, "
+                             "else ~/.plumbnote/apps)")
 
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -439,6 +495,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("install", help="clone an app")
     p.add_argument("app", help="app id")
     p.set_defaults(func=_cmd_install)
+
+    p = sub.add_parser("uninstall", help="delete an app's checkout (refuses unsaved work)")
+    p.add_argument("app", help="app id")
+    p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    p.add_argument("--force", action="store_true",
+                   help="also delete uncommitted changes, unpushed commits and stashes")
+    p.add_argument("--delete-ignored", action="store_true",
+                   help="also delete git-ignored files in the folder (.env, local data)")
+    p.add_argument("--foreign", action="store_true",
+                   help="delete the folder even though PlumbCenter did not install it")
+    p.set_defaults(func=_cmd_uninstall)
 
     p = sub.add_parser("update", help="pull an app (or --all)")
     p.add_argument("app", nargs="?", help="app id (required unless --all)")
@@ -484,11 +551,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--no-cache", action="store_true", help="with --refresh, do not write the cache")
     p.set_defaults(func=_cmd_updates)
 
-    providers = sub.add_parser("providers", help="list providers or set a per-app default")
+    p = sub.add_parser("diagnostics", help="write a redacted diagnostics bundle (.json or .zip)")
+    p.add_argument("out", nargs="?", default="plumbcenter-diagnostics.json", help="output file")
+    p.set_defaults(func=_cmd_diagnostics)
+
+    providers = sub.add_parser("providers", help="list providers, save a key, or set a per-app default")
     providers_sub = providers.add_subparsers(dest="providers_command", required=True)
     p = providers_sub.add_parser("list", help="list providers (keys are never printed)")
     p.add_argument("--json", action="store_true", help="JSON output")
     p.set_defaults(func=_cmd_providers_list)
+    p = providers_sub.add_parser("set-key", help="save an API key (hidden prompt or piped stdin)")
+    p.add_argument("provider", help="provider id")
+    p.set_defaults(func=_cmd_providers_set_key)
     p = providers_sub.add_parser("set-default", help="set or clear the default provider for an app")
     p.add_argument("app", help="app id")
     p.add_argument("provider", help="provider id, or 'none' to clear")

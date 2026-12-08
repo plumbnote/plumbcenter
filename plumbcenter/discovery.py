@@ -41,10 +41,36 @@ def hub_root(override: Optional[str] = None) -> Path:
     env_home = os.environ.get("PLUMBCENTER_HOME")
     if env_home:
         return Path(env_home).resolve()
-    # Default: parent directory of this repo (siblings).
-    # __file__ is plumbcenter/discovery.py -> parent = plumbcenter/ -> parent.parent = repo root,
-    # parent.parent.parent = one level above (siblings dir).
-    return Path(__file__).resolve().parent.parent.parent
+    return _default_root()
+
+
+def _source_checkout() -> Optional[Path]:
+    """The PlumbCenter git checkout this package runs from, or None when pip/exe-installed."""
+    repo = Path(__file__).resolve().parent.parent
+    return repo if (repo / ".git").exists() else None
+
+
+def _default_root() -> Path:
+    # Running from a clone: apps are its sibling folders. Installed (pip, pipx, exe): the
+    # package sits in site-packages, so apps go to a per-user folder instead.
+    repo = _source_checkout()
+    if repo is not None:
+        return repo.parent
+    from .providers.store import plumbnote_home
+    return plumbnote_home() / "apps"
+
+
+def default_state_dir() -> Path:
+    """Hub state (process table, logs, caches): PLUMBCENTER_STATE, else next to a source
+    checkout, else ``<PLUMBNOTE_HOME>/plumbcenter``. Never inside site-packages."""
+    env_state = os.environ.get("PLUMBCENTER_STATE")
+    if env_state:
+        return Path(env_state).resolve()
+    repo = _source_checkout()
+    if repo is not None:
+        return repo / ".plumbcenter"
+    from .providers.store import plumbnote_home
+    return plumbnote_home() / "plumbcenter"
 
 
 def find_checkout(app: AppSpec, root: Path) -> Optional[Path]:
@@ -175,12 +201,7 @@ _github_cache: Dict[str, Dict[str, Any]] = {}
 _github_cache_time: Dict[str, float] = {}
 
 
-def _state_dir() -> Path:
-    """Get the state directory for caching."""
-    env_state = os.environ.get("PLUMBCENTER_STATE")
-    if env_state:
-        return Path(env_state).resolve()
-    return Path(__file__).resolve().parent.parent / ".plumbcenter"
+_state_dir = default_state_dir
 
 
 def github_metadata(app: AppSpec, timeout: float = 5.0, cache_ttl: float = 600) -> dict:
@@ -194,7 +215,7 @@ def github_metadata(app: AppSpec, timeout: float = 5.0, cache_ttl: float = 600) 
     
     # Ensure state dir exists for persistent cache
     state = _state_dir()
-    state.mkdir(exist_ok=True)
+    state.mkdir(parents=True, exist_ok=True)
     cache_file = state / f"github_{app.repo.replace('/', '_')}.json"
     
     # Try file cache

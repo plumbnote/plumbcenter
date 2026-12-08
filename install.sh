@@ -1,7 +1,7 @@
 #!/bin/sh
 # PlumbCenter one-line installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh | sh
 #
 # Installs PlumbCenter with pipx when available, then uv, then a private venv.
 # It never uses sudo, never edits your shell startup files, and never executes
@@ -10,7 +10,7 @@
 # PLUMBCENTER_ARCHIVE_URL. PLUMBCENTER_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
-REPO="${PLUMBCENTER_REPO:-stepan4002/plumbcenter}"
+REPO="${PLUMBCENTER_REPO:-plumbnote/plumbcenter}"
 REF="${PLUMBCENTER_REF:-main}"
 ASSET_URL="${PLUMBCENTER_ARCHIVE_URL:-https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz}"
 SOURCE="${PLUMBCENTER_SOURCE:-}"

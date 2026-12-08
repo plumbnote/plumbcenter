@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 from .discovery import find_checkout, hub_root
-from .registry import AppSpec, get_app
+from .registry import AppSpec, LEGACY_REPOS, get_app
 
 
 class InstallError(Exception):
@@ -60,6 +60,58 @@ def _try_git(path: Path, args: list, timeout: int = 30):
         raise InstallError("git is not installed or not on PATH")
 
 
+def _rmtree(path: Path) -> None:
+    """rmtree that also removes the read-only files git writes on Windows."""
+    def _force(func, p, _exc):
+        os.chmod(p, 0o700)
+        func(p)
+    shutil.rmtree(path, onerror=_force)
+
+
+def _norm_url(url: str) -> str:
+    url = url.strip().replace("\\", "/").rstrip("/").lower()
+    return url[:-4] if url.endswith(".git") else url
+
+
+def _is_official_origin(app: AppSpec, origin: str) -> bool:
+    got = _norm_url(origin)
+    if got == _norm_url(clone_url_for(app)):
+        return True
+    repos = [app.repo.lower()] + [r for r in LEGACY_REPOS if r.endswith("/" + app.id)]
+    return any(got in (f"https://github.com/{repo}", f"git@github.com:{repo}") for repo in repos)
+
+
+# Written into .git at install time: uninstall only deletes folders the hub cloned itself.
+_MARKER = "plumbcenter-installed"
+# Ignored paths that "Set up" or a build recreates; anything else ignored may be user data.
+_REBUILDABLE = (".venv", "venv", "node_modules", "__pycache__", "build", "dist", ".pytest_cache",
+                ".mypy_cache", ".ruff_cache", ".tox", ".cache", ".plumbcenter")
+
+
+def _ignored_user_files(target_dir: Path) -> list:
+    """Git-ignored paths in the checkout that are not rebuildable caches (.env, data/...)."""
+    res = _try_git(target_dir, ["status", "--porcelain", "--ignored"])
+    if res.returncode != 0:
+        raise InstallError(f"git could not inspect {target_dir} ({res.stderr.strip() or 'no output'}). "
+                           "Nothing was deleted.")
+    found = []
+    for line in res.stdout.splitlines():
+        if not line.startswith("!! "):
+            continue
+        path = line[3:].strip().strip('"')
+        parts = [p for p in path.split("/") if p]
+        if not any(p in _REBUILDABLE or p.endswith((".egg-info", ".pyc")) for p in parts):
+            found.append(path)
+    return found
+
+
+def ignored_user_files(app_id: str, root: Optional[Path] = None) -> list:
+    """What an uninstall would delete that git does not track and no build recreates."""
+    app = get_app(app_id)
+    target_dir = find_checkout(app, Path(root) if root is not None else hub_root()) if app else None
+    return _ignored_user_files(target_dir) if target_dir else []
+
+
 def install(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     """Clone app into root/dir_names[0]. Returns dict with ok/action/path."""
     app = get_app(app_id)
@@ -94,12 +146,16 @@ def install(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     url = clone_url_for(app)
     result = _try_git(root, ["clone", url, app.dir_names[0]], timeout=300)
     if result.returncode != 0:
-        # Only clean up if we actually created it.
-        if not target_dir.exists() and (root / app.dir_names[0]).exists():
-            shutil.rmtree(root / app.dir_names[0], ignore_errors=True)
-        raise InstallError(f"git clone failed: {result.stderr.strip()}")
+        # `primary` did not exist before the clone (checked above), so a leftover is ours.
+        if primary.exists():
+            _rmtree(primary)
+        raise InstallError(
+            f"git clone failed: {result.stderr.strip() or 'no output from git'}. "
+            f"Check your network connection and that {url} is reachable, then try again."
+        )
 
     installed_dir = root / app.dir_names[0]
+    (installed_dir / ".git" / _MARKER).write_text("cloned by plumbcenter\n", encoding="utf-8")
     return {
         "ok": True,
         "app": app_id,
@@ -128,20 +184,35 @@ def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     if not _is_inside_root(target_dir, root):
         raise InstallError("target path escapes root")
 
-    # Check for dirty work tree: update refuses.
-    try:
-        status_result = _run_git(target_dir, ["status", "--porcelain"])
-    except subprocess.TimeoutExpired:
-        raise InstallError(f"git status timed out for {app_id}")
-    except FileNotFoundError:
-        raise InstallError("git is not installed or not on PATH")
-    if status_result.returncode == 0 and status_result.stdout.strip():
-        raise InstallError(f"{app_id}: working tree has uncommitted changes")
+    # Only pull code the hub will later run from the official repository.
+    origin = _try_git(target_dir, ["remote", "get-url", "origin"]).stdout.strip()
+    if not _is_official_origin(app, origin):
+        raise InstallError(
+            f"{app_id}: origin is {origin or 'not set'}, not {app.clone_url}. "
+            "The hub only updates official checkouts; update this one with git yourself."
+        )
 
-    # Fetch, then pull with --ff-only.
+    # Check for dirty work tree: update refuses.
+    if _try_git(target_dir, ["status", "--porcelain"]).stdout.strip():
+        raise InstallError(
+            f"{app_id}: working tree has uncommitted changes. "
+            f"Commit, stash or discard them in {target_dir}, then update again."
+        )
+
+    # `git pull` follows branch.<name>.remote, which may be a remote we never checked: pin to origin.
+    branch = _try_git(target_dir, ["symbolic-ref", "--short", "-q", "HEAD"]).stdout.strip()
+    if not branch:
+        raise InstallError(f"{app_id}: {target_dir} is not on a branch (detached HEAD). "
+                           "Check out a branch, then update again.")
+    upstream_remote = _try_git(target_dir, ["config", "--get", f"branch.{branch}.remote"]).stdout.strip()
+    if upstream_remote not in ("", "origin"):
+        raise InstallError(
+            f"{app_id}: branch {branch} tracks the remote '{upstream_remote}', not origin. "
+            "The hub only updates from the official origin; update this checkout with git yourself."
+        )
     try:
-        fetch_result = _run_git(target_dir, ["fetch"], timeout=120)
-        pull_result = _run_git(target_dir, ["pull", "--ff-only"], timeout=120)
+        fetch_result = _run_git(target_dir, ["fetch", "origin"], timeout=120)
+        pull_result = _run_git(target_dir, ["merge", "--ff-only", f"origin/{branch}"], timeout=120)
     except subprocess.TimeoutExpired:
         raise InstallError(f"git operations timed out for {app_id}")
     except FileNotFoundError:
@@ -168,3 +239,78 @@ def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
         "action": action,
         "output": out,
     }
+
+
+def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False,
+              delete_ignored: bool = False, foreign: bool = False) -> Dict[str, Any]:
+    """Delete an app's checkout. Refuses while it runs, and when the checkout holds anything
+    that exists nowhere else. Each kind needs its own override: ``force`` for uncommitted
+    changes and unpushed commits (any ref, detached HEAD, stashes), ``delete_ignored`` for
+    git-ignored user files (.env, data/), ``foreign`` for a folder the hub did not clone."""
+    app = get_app(app_id)
+    if app is None:
+        raise UnknownAppError(f"unknown app: {app_id}")
+    root = Path(root) if root is not None else hub_root()
+    target_dir = find_checkout(app, root)
+    if target_dir is None:
+        raise InstallError("not installed")
+    if not _is_inside_root(target_dir, root):
+        raise InstallError("target path escapes root")
+
+    from . import runner  # late: runner imports discovery, keep installer import-light
+    if runner.status(app.id):
+        raise InstallError(f"{app.id} is running; stop it first")
+
+    if not foreign and not (target_dir / ".git" / _MARKER).is_file():
+        raise InstallError(
+            f"{app.id}: {target_dir} was not installed by PlumbCenter (it may be your own checkout). "
+            "Nothing was deleted. Delete it yourself, or run "
+            f"`plumbcenter uninstall {app.id} --foreign` if you are sure."
+        )
+    trash = target_dir.with_name(target_dir.name + ".removing")
+    if trash.exists():   # never delete a folder we have not inspected
+        raise InstallError(
+            f"{app.id}: {trash} is left over from an interrupted uninstall. Nothing was deleted. "
+            "Check that folder and delete it yourself, then uninstall again."
+        )
+    if not delete_ignored:
+        ignored = _ignored_user_files(target_dir)
+        if ignored:
+            shown = ", ".join(ignored[:10]) + (f" and {len(ignored) - 10} more" if len(ignored) > 10 else "")
+            raise InstallError(
+                f"{app.id}: {target_dir} holds files git does not track: {shown}. Uninstalling would "
+                "delete them. Back them up, or uninstall with --delete-ignored."
+            )
+    if not force:
+        status = _try_git(target_dir, ["status", "--porcelain"])
+        # --all = every ref (branches, tags, refs/stash) plus HEAD, so a detached HEAD counts too.
+        unpushed = _try_git(target_dir, ["log", "--all", "--not", "--remotes", "--oneline", "-1"])
+        if status.returncode != 0 or unpushed.returncode != 0:
+            # Could not look: never assume the folder is clean.
+            raise InstallError(
+                f"{app.id}: git could not inspect {target_dir} "
+                f"({(status.stderr or unpushed.stderr).strip() or 'no output'}). "
+                "Nothing was deleted. Fix the checkout, or uninstall with force."
+            )
+        if status.stdout.strip():
+            raise InstallError(
+                f"{app.id}: {target_dir} has uncommitted changes; uninstalling would delete them. "
+                "Commit or back them up, or uninstall with force."
+            )
+        if unpushed.stdout.strip():   # commits or stashes that no remote has
+            raise InstallError(
+                f"{app.id}: {target_dir} has commits or stashes that were never pushed; uninstalling "
+                "would delete them. Push them, or uninstall with force."
+            )
+    # Rename first: it fails up front when a file is locked, instead of deleting half a checkout.
+    try:
+        os.rename(target_dir, trash)
+    except OSError as exc:
+        raise InstallError(f"could not delete {target_dir}: {exc}. Nothing was deleted. "
+                           "Close programs using that folder and retry.")
+    try:
+        _rmtree(trash)
+    except OSError as exc:
+        raise InstallError(f"{app.id} is uninstalled, but {trash} could not be fully deleted: {exc}. "
+                           "Delete that folder yourself.")
+    return {"ok": True, "app": app.id, "path": str(target_dir), "action": "uninstalled"}

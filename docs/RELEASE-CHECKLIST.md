@@ -16,8 +16,8 @@ Tick each box before tagging `v1.1.0`. "Auto" items are covered by CI or `pytest
 - [ ] Manual: screen reader (Narrator) reads sidebar, provider fields and the Test button
 
 ## One-line installers
-- [ ] Manual (Windows): `irm https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.ps1 | iex` then `plumbcenter gui`
-- [ ] Manual (macOS/Linux): `curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.sh | sh` then `plumbcenter gui`
+- [ ] Manual (Windows): `irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex` then `plumbcenter gui`
+- [ ] Manual (macOS/Linux): `curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh | sh` then `plumbcenter gui`
 - [ ] Manual: rerunning the installer upgrades in place; no sudo/admin prompt
 - [ ] Manual: `PLUMBCENTER_INSTALL_DRY_RUN=1` (or `-DryRun`) prints the plan and changes nothing
 

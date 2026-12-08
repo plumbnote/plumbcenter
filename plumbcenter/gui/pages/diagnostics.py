@@ -239,17 +239,18 @@ class DiagnosticsPage(QWidget):
                 state = str(h.get("state", "missing"))
                 if state == "ok":
                     ok_count += 1
-                reasons = ", ".join(h.get("reasons") or []) or (st.path or "—")
+                reasons = "—" if state == "missing" else ", ".join(h.get("reasons") or []) or (st.path or "—")
 
                 self.table.setItem(idx, 0, QTableWidgetItem(st.name))
-                self.table.setItem(idx, 1, QTableWidgetItem(state.upper()))
+                self.table.setItem(idx, 1, QTableWidgetItem("Not installed" if state == "missing" else state.capitalize()))
                 self.table.setItem(idx, 2, QTableWidgetItem(st.version or "—"))
                 self.table.setItem(idx, 3, QTableWidgetItem(st.branch or "—"))
                 self.table.setItem(idx, 4, QTableWidgetItem(reasons))
 
+            installed = sum(1 for item in rows if item["status"].installed)
             self.health_summary_badge.set_badge(
-                f"{ok_count}/{len(rows)} healthy",
-                "success" if ok_count == len(rows) and rows else "info",
+                f"{ok_count}/{installed} installed apps healthy" if installed else "No apps installed yet",
+                "success" if installed and ok_count == installed else "info" if installed else "neutral",
             )
 
         def _on_err(msg: str) -> None:

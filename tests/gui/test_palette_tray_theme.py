@@ -217,7 +217,7 @@ def test_tray_menu_quick_launch_and_actions(qapp, isolated_settings, temp_worksp
         assert _pump(qapp, lambda: "plumbcheck" in win.apps_page._statuses)
         tray = TrayController(win)
         assert ("plumbcheck", "studio", "PlumbCheck: Start Studio") in tray.launch_entries()
-        assert all(a != "plumbdoctor" for a, _n, _l in tray.launch_entries())       # demo is not long-running
+        assert all(a != "plumbcode" for a, _n, _l in tray.launch_entries())         # demo is not long-running
         labels = [a.text() for a in tray.menu.actions() if a.text()]
         assert labels[0] == "Show / hide PlumbCenter" and labels[-1] == "Quit"
         assert "Quick launch" in labels and "Processes" in labels and "Updates" in labels

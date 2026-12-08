@@ -7,7 +7,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-GITHUB_OWNER = "stepan4002"
+GITHUB_OWNER = "plumbnote"
+# Checkouts cloned before the organisation rename still point at these exact repositories
+# (GitHub redirects them). Never a whole account: new names under it are not trusted.
+LEGACY_REPOS = frozenset(f"stepan4002/{name}" for name in (
+    "plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout", "plumbstudio"))
 
 
 @dataclass(frozen=True)
@@ -16,8 +20,9 @@ class Action:
 
     kind "run":   short-lived command; hub waits and captures output.
     kind "serve": long-lived process; hub starts it detached and tracks its PID.
-    argv placeholders: "{python}" -> sys.executable. Other executables (node,
-    npm) are resolved with shutil.which by the runner. Never run via a shell.
+    argv placeholders: "{python}" -> the app's own .venv interpreter when "Set up" created
+    one, else the hub's. Other executables (node, npm) are resolved with shutil.which by
+    the runner. Never run via a shell.
     """
 
     name: str                       # e.g. "demo", "studio"
@@ -39,6 +44,7 @@ class AppSpec:
     dir_names: Tuple[str, ...]      # candidate local directory names, first = clone target
     actions: Tuple[Action, ...] = ()
     version_file: Optional[str] = None  # JSON file with a "version" key, e.g. package.json
+    extras: str = ""                # pip extras "Set up" installs, e.g. "gui" -> pip install -e .[gui]
 
     @property
     def repo(self) -> str:
@@ -60,6 +66,11 @@ def _demo() -> Action:
     return Action("demo", "Run demo", "run", ("{python}", "demo/run.py"), requires=("python",))
 
 
+def _gui(module: str) -> Action:
+    """Launch the app's desktop window as a tracked process (Stop / Logs work on it)."""
+    return Action("app", "Launch", "serve", ("{python}", "-m", module), requires=("python",))
+
+
 REGISTRY: Tuple[AppSpec, ...] = (
     AppSpec(
         "plumbcheck", "PlumbCheck", "Local regression tests for what your AI agent does.",
@@ -75,17 +86,22 @@ REGISTRY: Tuple[AppSpec, ...] = (
         ),
     ),
     AppSpec("plumbcode", "PlumbCode", "Hand a coding task between AI subscriptions in one Git workspace.",
-            "design", ("plumbcode",)),
+            "released", ("plumbcode",),
+            actions=(Action("demo", "Run demo", "run", ("{python}", "-m", "plumbcode", "demo"),
+                            requires=("python",)),)),
     AppSpec("plumbdoctor", "PlumbDoctor", "Failure diagnosis for automation workflows.",
-            "preview", ("plumbdoctor",), actions=(_demo(),)),
+            "released", ("plumbdoctor",), extras="gui,ai",
+            actions=(_gui("plumbdoctor.gui.app"), _demo())),
     AppSpec("plumbgate", "PlumbGate", "An approval policy for agent tool calls.",
-            "preview", ("plumbgate",), actions=(_demo(),)),
+            "released", ("plumbgate",), extras="gui",
+            actions=(_gui("plumbgate.gui"), _demo())),
     AppSpec("plumbscout", "PlumbScout", "Structured extraction and change detection.",
-            "preview", ("plumbscout",), actions=(_demo(),)),
+            "released", ("plumbscout",),
+            actions=(_gui("plumbscout.gui"), _demo())),
     AppSpec("plumbstudio", "PlumbStudio", "A draft and approval workflow for marketing teams.",
-            "preview", ("plumbstudio",), actions=(_demo(),)),
-    AppSpec("plumbbridge", "PlumbBridge", "OpenAPI operations as agent tools.",
-            "preview", ("plumbbridge",), actions=(_demo(),)),
+            "released", ("plumbstudio",), extras="gui",
+            actions=(_gui("plumbstudio.ui.app"), _demo())),
+    # PlumbBridge is not listed: its repository is private, so the hub cannot install it.
 )
 
 

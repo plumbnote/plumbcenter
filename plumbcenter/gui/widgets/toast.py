@@ -65,6 +65,9 @@ class ToastManager(QObject):
         self._host.installEventFilter(self)
 
     def show_toast(self, message: str, tone: str = "info", duration_ms: int = 4200) -> _ToastItem:
+        for shown in self._toasts:   # a repeating failure must not stack copies of itself
+            if shown.label.text() == message and shown.property("toastTone") == tone:
+                return shown
         toast = _ToastItem(
             message=message,
             tone=tone,
@@ -88,7 +91,8 @@ class ToastManager(QObject):
     def warning(self, message: str, duration_ms: int = 5000) -> _ToastItem:
         return self.show_toast(message, "warning", duration_ms)
 
-    def error(self, message: str, duration_ms: int = 6000) -> _ToastItem:
+    def error(self, message: str, duration_ms: int = 0) -> _ToastItem:
+        # Errors stay until dismissed: they carry the real cause and what to do next.
         return self.show_toast(message, "danger", duration_ms)
 
     def _remove(self, toast: _ToastItem) -> None:
@@ -104,7 +108,8 @@ class ToastManager(QObject):
         for toast in reversed(self._toasts):
             toast.adjustSize()
             w = min(max(toast.sizeHint().width(), 280), 440)
-            h = toast.sizeHint().height()
+            # A wrapped message is taller than sizeHint() says; ask for the height at this width.
+            h = max(toast.sizeHint().height(), toast.heightForWidth(w))
             x = max(12, self._host.width() - w - margin_x)
             y -= h
             toast.setGeometry(x, max(12, y), w, h)

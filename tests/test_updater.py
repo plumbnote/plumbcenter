@@ -166,7 +166,7 @@ def test_download_strips_path_components_from_asset_name(tmp_path, monkeypatch):
 
 def test_apply_update_for_hub_downloads_asset(tmp_path, monkeypatch):
     data = b"zipbytes"
-    url = "https://github.com/stepan4002/plumbcenter/releases/download/v9/PlumbCenter-9-win64.zip"
+    url = "https://github.com/plumbnote/plumbcenter/releases/download/v9/PlumbCenter-9-win64.zip"
     asset = updater.ReleaseAsset("PlumbCenter-9-win64.zip", url, len(data), hashlib.sha256(data).hexdigest())
     _patch_open(monkeypatch, {url: data})
     res = updater.apply_update("plumbcenter", downloads_dir=tmp_path,
@@ -208,10 +208,10 @@ def test_fetch_latest_release_maps_http_errors(monkeypatch):
 
 def test_update_cache_round_trips_metadata_without_secrets(tmp_path):
     asset = updater.ReleaseAsset("PlumbCenter-1.1.0-win64.zip",
-                                 "https://github.com/stepan4002/plumbcenter/releases/download/v1.1.0/x.zip",
+                                 "https://github.com/plumbnote/plumbcenter/releases/download/v1.1.0/x.zip",
                                  1234, "ab" * 32)
-    rel = updater.ReleaseInfo("stepan4002/plumbcenter", "v1.1.0", "1.1.0",
-                              "https://github.com/stepan4002/plumbcenter/releases/tag/v1.1.0",
+    rel = updater.ReleaseInfo("plumbnote/plumbcenter", "v1.1.0", "1.1.0",
+                              "https://github.com/plumbnote/plumbcenter/releases/tag/v1.1.0",
                               published_at="2026-11-30T18:00:00Z", assets=(asset,))
     status = updater.UpdateStatus("plumbcenter", "PlumbCenter", True, "1.0.0", "1.1.0",
                                   rel.url, True, "update", "v1.1.0 available", rel)

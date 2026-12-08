@@ -112,8 +112,8 @@ JSON) for this repo; scope is verified via `git diff`.
 
 Verified:
 - README includes both top one-line installers:
-  - Windows PowerShell: `irm https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.ps1 | iex`
-  - macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbcenter/main/install.sh | sh`
+  - Windows PowerShell: `irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex`
+  - macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh | sh`
 - Search of user-facing release docs (`README.md`, `CHANGELOG.md`, `docs/RELEASE-CHECKLIST.md`)
   found **no machine-specific local paths or personal emails**.
 - Expected home-relative config paths (`~/.plumbnote/...`, `~/.plumbcenter/...`) are generic

@@ -25,8 +25,8 @@ def test_updates_reads_empty_cache_without_network():
 
 
 def test_updates_refresh_saves_and_prints_metadata(monkeypatch):
-    rel = updater.ReleaseInfo("stepan4002/plumbcenter", "v1.1.0", "1.1.0",
-                              "https://github.com/stepan4002/plumbcenter/releases/tag/v1.1.0",
+    rel = updater.ReleaseInfo("plumbnote/plumbcenter", "v1.1.0", "1.1.0",
+                              "https://github.com/plumbnote/plumbcenter/releases/tag/v1.1.0",
                               published_at="2026-11-30T18:00:00Z",
                               assets=(updater.ReleaseAsset("PlumbCenter-1.1.0-win64.zip", "https://github.com/x", 10),))
     statuses = [updater.UpdateStatus("plumbcenter", "PlumbCenter", True, "1.0.0", "1.1.0",
