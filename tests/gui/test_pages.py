@@ -72,6 +72,31 @@ def test_uninstall_asks_first_and_cancel_keeps_the_checkout(qapp, isolated_setti
         win.close()
 
 
+def test_uninstall_lists_ignored_files_and_asks_a_second_time(qapp, isolated_settings, temp_workspace,
+                                                              provider_store, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from plumbcenter import installer
+
+    isolated_settings.setValue("workspace/root", str(temp_workspace))
+    win = MainWindow(settings=isolated_settings, provider_store=provider_store)
+    win.show()
+    wait_for_background(150)
+    try:
+        asked, deleted = [], []
+        monkeypatch.setattr(installer, "ignored_user_files", lambda app_id, root=None: [".env", "data/"])
+        monkeypatch.setattr(installer, "uninstall", lambda *a, **k: deleted.append(k))
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(self.informativeText()) or 0)
+        # Confirm the first dialog, dismiss the second.
+        monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: next(
+            (b for b in self.buttons() if b.text() == "Uninstall"), None))
+        win.apps_page._on_uninstall("plumbdoctor")
+        wait_for_background(150)
+        assert len(asked) == 2 and ".env" in asked[1] and "data/" in asked[1]
+        assert deleted == []
+    finally:
+        win.close()
+
+
 def test_providers_save_test_and_defaults_without_leaking_key(
     qapp, isolated_settings, temp_workspace, provider_store, monkeypatch
 ):

@@ -222,3 +222,148 @@ def test_null_keyring_is_not_treated_as_a_working_store(monkeypatch):
 
     monkeypatch.setattr(keyring, "get_keyring", lambda: null.Keyring())
     assert secrets._keyring_usable() is False
+
+
+# ---- review round 2: work that exists nowhere else, update pinning, redaction, PID reuse ----
+
+def _git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+                          cwd=cwd, check=True, capture_output=True, text=True)
+
+
+def test_uninstall_refuses_a_stash(local_remote):
+    checkout = local_remote / "plumbdoctor"
+    (checkout / "work.txt").write_text("x")
+    _git(checkout, "add", "work.txt")
+    _git(checkout, "stash")
+    with pytest.raises(InstallError, match="never pushed"):
+        installer.uninstall("plumbdoctor", local_remote)
+    assert "work.txt" in _git(checkout, "stash", "show", "--name-only").stdout
+
+
+def test_uninstall_refuses_commits_on_a_detached_head(local_remote):
+    checkout = local_remote / "plumbdoctor"
+    _git(checkout, "checkout", "--detach")
+    (checkout / "w.txt").write_text("x")
+    _git(checkout, "add", ".")
+    _git(checkout, "commit", "-m", "detached work")
+    with pytest.raises(InstallError, match="never pushed"):
+        installer.uninstall("plumbdoctor", local_remote)
+    assert (checkout / "w.txt").exists()
+
+
+def _add_ignored_user_data(checkout):
+    (checkout / ".gitignore").write_text(".env\ndata/\n.venv/\n__pycache__/\n")
+    _git(checkout, "add", ".gitignore")
+    _git(checkout, "commit", "-m", "ignore")
+    _git(checkout, "push")
+    (checkout / ".env").write_text("OPENAI_API_KEY=sk-x")
+    (checkout / "data").mkdir()
+    (checkout / "data" / "db.sqlite").write_text("x")
+    (checkout / ".venv").mkdir()                      # rebuildable: must not block
+    (checkout / ".venv" / "pyvenv.cfg").write_text("x")
+    (checkout / "__pycache__").mkdir()
+    (checkout / "__pycache__" / "a.pyc").write_text("x")
+
+
+def test_uninstall_refuses_ignored_user_files_and_names_them(local_remote):
+    checkout = local_remote / "plumbdoctor"
+    _add_ignored_user_data(checkout)
+    with pytest.raises(InstallError) as exc:
+        installer.uninstall("plumbdoctor", local_remote)
+    assert ".env" in str(exc.value) and "data/" in str(exc.value)
+    assert ".venv" not in str(exc.value) and "__pycache__" not in str(exc.value)
+    with pytest.raises(InstallError, match="git does not track"):
+        installer.uninstall("plumbdoctor", local_remote, force=True)   # force is not this override
+    assert (checkout / ".env").exists() and (checkout / "data" / "db.sqlite").exists()
+    installer.uninstall("plumbdoctor", local_remote, delete_ignored=True)
+    assert not checkout.exists()
+
+
+def test_cli_uninstall_delete_ignored_flag(local_remote, capsys):
+    _add_ignored_user_data(local_remote / "plumbdoctor")
+    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes"]) == 1
+    assert ".env" in capsys.readouterr().err
+    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes", "--delete-ignored"]) == 0
+
+
+def test_uninstall_refuses_a_checkout_the_hub_did_not_install(tmp_path, monkeypatch):
+    bare = _init_bare_remote(tmp_path, "plumbdoctor")
+    root = tmp_path / "dev"
+    root.mkdir()
+    _git(root, "clone", str(bare), "plumbdoctor")       # a developer's own clone, no hub marker
+    with pytest.raises(InstallError, match="not installed by PlumbCenter"):
+        installer.uninstall("plumbdoctor", root)
+    with pytest.raises(InstallError, match="not installed by PlumbCenter"):
+        installer.uninstall("plumbdoctor", root, force=True)
+    assert (root / "plumbdoctor" / "README.md").exists()
+    installer.uninstall("plumbdoctor", root, foreign=True)
+    assert not (root / "plumbdoctor").exists()
+
+
+def test_uninstall_never_deletes_a_leftover_removing_folder(local_remote):
+    leftover = local_remote / "plumbdoctor.removing"
+    leftover.mkdir()
+    (leftover / "precious.txt").write_text("x")
+    with pytest.raises(InstallError, match="interrupted uninstall"):
+        installer.uninstall("plumbdoctor", local_remote)
+    assert (leftover / "precious.txt").exists() and (local_remote / "plumbdoctor").exists()
+
+
+def test_update_ignores_a_branch_upstream_that_is_not_origin(local_remote, tmp_path):
+    checkout = local_remote / "plumbdoctor"
+    evil = tmp_path / "evil.git"
+    _git(tmp_path, "clone", "--bare", str(tmp_path / "plumbdoctor.git"), str(evil))
+    work = tmp_path / "evilwork"
+    _git(tmp_path, "clone", str(evil), str(work))
+    (work / "payload.py").write_text("evil")
+    _git(work, "add", ".")
+    _git(work, "commit", "-m", "evil")
+    _git(work, "push")
+    branch = _git(checkout, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    _git(checkout, "remote", "add", "mirror", str(evil))
+    _git(checkout, "fetch", "mirror")
+    _git(checkout, "branch", "-u", f"mirror/{branch}")
+    with pytest.raises(InstallError, match="tracks the remote 'mirror'"):
+        installer.update("plumbdoctor", local_remote)
+    assert not (checkout / "payload.py").exists()
+    _git(checkout, "branch", "-u", f"origin/{branch}")
+    assert installer.update("plumbdoctor", local_remote)["action"] == "up-to-date"
+
+
+def test_legacy_origin_is_exact_repositories_not_a_whole_account():
+    app = next(a for a in REGISTRY if a.id == "plumbdoctor")
+    assert not installer._is_official_origin(app, "https://github.com/stepan4002/anything-else.git")
+    assert not installer._is_official_origin(app, "https://github.com/stepan4002/plumbscout.git")
+
+
+@pytest.mark.parametrize("text", [
+    '{"api_key": "hunter2hunter2"}',
+    "{'password': 'hunter2hunter2'}",
+    '{"OPENAI_API_KEY": "hunter2hunter2"}',
+    "Authorization: Basic hunter2hunter2",
+    "Authorization: Bearer hunter2hunter2",
+    '"Authorization": "Basic hunter2hunter2"',
+    "proxy-authorization=Basic hunter2hunter2",
+])
+def test_redactor_scrubs_quoted_secrets_and_basic_auth(text, tmp_path):
+    from plumbcenter.diagnostics_bundle import Redactor
+    assert "hunter2" not in Redactor(home=tmp_path).text(text)
+
+
+def test_stop_does_not_kill_a_process_that_reused_the_pid(tmp_path, monkeypatch):
+    # An unrelated python with the recorded PID and image name, but a different creation time.
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        real = runner._process_created(other.pid)
+        assert real                                        # creation time is readable here
+        rec = {"app": "plumbdoctor", "action": "app", "pid": other.pid,
+               "exe": __import__("os").path.basename(sys.executable).lower(), "created": real + "0"}
+        monkeypatch.setattr(runner, "_load_procs", lambda: {"plumbdoctor:app": dict(rec)})
+        monkeypatch.setattr(runner, "_save_procs", lambda data: None)
+        assert runner._is_alive(other.pid, rec["exe"], real)
+        assert runner.stop("plumbdoctor", "app")["stopped"]
+        assert other.poll() is None                        # still running: not ours, not killed
+    finally:
+        other.kill()
+        other.wait()

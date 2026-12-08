@@ -131,7 +131,8 @@ def _cmd_uninstall(args) -> int:
             st = discovery.get_status(args.app, root)
             if st.installed and input(f"Delete {st.path}? [y/N] ").strip().lower() not in ("y", "yes"):
                 return _fail("cancelled")
-        result = _uninstall(args.app, root, force=args.force)
+        result = _uninstall(args.app, root, force=args.force, delete_ignored=args.delete_ignored,
+                            foreign=args.foreign)
     except (KeyError, UnknownAppError):
         return _fail(f"unknown app: {args.app}", code=2)
     except EOFError:
@@ -499,7 +500,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("app", help="app id")
     p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     p.add_argument("--force", action="store_true",
-                   help="also delete uncommitted changes and unpushed commits")
+                   help="also delete uncommitted changes, unpushed commits and stashes")
+    p.add_argument("--delete-ignored", action="store_true",
+                   help="also delete git-ignored files in the folder (.env, local data)")
+    p.add_argument("--foreign", action="store_true",
+                   help="delete the folder even though PlumbCenter did not install it")
     p.set_defaults(func=_cmd_uninstall)
 
     p = sub.add_parser("update", help="pull an app (or --all)")

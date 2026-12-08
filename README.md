@@ -14,7 +14,7 @@ plumbcenter list                      # the catalogue: nothing installed yet
 plumbcenter install plumbdoctor       # git clone from github.com/plumbnote into ~/.plumbnote/apps
 plumbcenter run plumbdoctor demo      # the app's bundled demo, output in your terminal
 plumbcenter start plumbdoctor         # launch the app window; `plumbcenter ps` / `stop plumbdoctor`
-plumbcenter uninstall plumbdoctor     # asks first; refuses if you changed anything in the folder
+plumbcenter uninstall plumbdoctor     # asks first; refuses if the folder holds anything of yours
 plumbcenter gui                       # the same, with buttons
 ```
 
@@ -68,7 +68,7 @@ PlumbCheck needs Node.js 22+.
 | `plumbcenter info <app>` | One app |
 | `plumbcenter --version` | Print the version |
 | `plumbcenter install <app>` / `update <app>` / `update --all` | Clone or fast-forward |
-| `plumbcenter uninstall <app> [--yes] [--force]` | Delete the checkout. Refuses uncommitted or unpushed work unless `--force` |
+| `plumbcenter uninstall <app> [--yes] [--force] [--delete-ignored] [--foreign]` | Delete the checkout. Refuses uncommitted or unpushed work (`--force`), git-ignored files such as `.env` (`--delete-ignored`), and folders the hub did not install (`--foreign`) |
 | `plumbcenter updates [--json] [--refresh]` | Cached update metadata; `--refresh` checks GitHub |
 | `plumbcenter run <app> [demo]` | Run a short action |
 | `plumbcenter start` / `stop` / `ps` / `logs` / `open` | Long-running actions |
@@ -144,8 +144,8 @@ sentinel `sk-test-SENTINEL`.
 ## Safety
 
 - Only `https://github.com/plumbnote/<app>.git` is cloned, and nothing runs through a shell.
-- `update` refuses a dirty checkout, refuses a checkout whose `origin` is not the official repository, and only fast-forwards.
-- `uninstall` asks first, refuses while the app runs, and refuses to delete uncommitted changes or unpushed commits unless forced. Provider keys and `~/.plumbnote` settings are never touched.
+- `update` refuses a dirty checkout, refuses a checkout whose `origin` is not the official repository or whose branch tracks another remote, and only fast-forwards to `origin/<branch>`.
+- `uninstall` asks first and refuses while the app runs. It only deletes folders the hub cloned itself (`--foreign` overrides; when you run the hub from a source clone, the sibling folders are your own checkouts). It refuses uncommitted changes, unpushed commits on any branch or a detached HEAD, and stashes (`--force` overrides), and git-ignored files outside `.venv`, `node_modules` and build caches, such as `.env` or a local database (`--delete-ignored` overrides; the GUI lists the files and asks a second time). Provider keys and `~/.plumbnote` settings are never touched.
 - Installing an app means running its code. The hub fetches it over HTTPS from the official repository; it does not verify commit signatures.
 - **Set up** runs `pip install -e .` in `<app>/.venv` (or `-r requirements.txt`), and `npm ci --ignore-scripts` for a Node app.
 - API keys are entered in the GUI or through `providers set-key` (prompt or stdin). They are never accepted as command-line arguments and are not passed to the apps the hub starts; each app reads the OS keyring itself.

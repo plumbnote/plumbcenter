@@ -4,14 +4,14 @@
 
 ### Added
 
-- **Uninstall** (`plumbcenter uninstall <app>`, and an Uninstall button on each installed card). It asks first, refuses while the app is running, and refuses to delete uncommitted changes or unpushed commits unless `--force`.
+- **Uninstall** (`plumbcenter uninstall <app>`, and an Uninstall button on each installed card). It asks first, refuses while the app is running, and refuses to delete uncommitted changes, unpushed commits and stashes unless `--force`, git-ignored files such as `.env` unless `--delete-ignored`, and folders the hub did not install unless `--foreign`.
 - **Launch**: PlumbDoctor, PlumbGate, PlumbScout and PlumbStudio open their real desktop window from the hub (`plumbcenter start <app>`, or Launch on the card) as a tracked process with Stop and Logs. PlumbCode gets its `demo`.
 - `plumbcenter --version`, `plumbcenter providers set-key <provider>` (hidden prompt or stdin, never an argument) and `plumbcenter diagnostics [file]`.
 - **Set up** now installs what the apps really use: `pip install -e .[extras]` into `<app>/.venv` for pyproject apps, `npm ci --ignore-scripts` for PlumbCheck. Actions use the app's `.venv` when it exists.
 
 ### Changed
 
-- All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is the old name are still accepted for updates.
+- All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted for updates. `update` fast-forwards to `origin/<branch>` only and refuses a branch that tracks another remote.
 - A pip/pipx/exe-installed hub keeps apps in `~/.plumbnote/apps` and its state in `~/.plumbnote/plumbcenter`. Before, both landed inside the Python environment (`venv/Lib`, `site-packages`). Running from a git clone still uses sibling folders.
 - PlumbBridge is no longer listed: its repository is private and cannot be installed.
 - `update` refuses a checkout whose `origin` is not the official repository.

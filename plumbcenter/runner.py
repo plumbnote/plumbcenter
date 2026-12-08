@@ -72,9 +72,39 @@ def _process_name(pid: int) -> Optional[str]:
     return None
 
 
-def _is_alive(pid, exe: Optional[str] = None) -> bool:
-    """True if `pid` is our still-running process. `exe` (basename) guards against PID reuse."""
+def _process_created(pid: int) -> Optional[str]:
+    """Creation time of a live process as an opaque string, None if it cannot be read."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.restype = wintypes.HANDLE
+            handle = k32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return None
+            try:
+                times = [wintypes.FILETIME() for _ in range(4)]
+                k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+                if not k32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+                    return None
+                return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+            finally:
+                k32.CloseHandle.argtypes = [wintypes.HANDLE]
+                k32.CloseHandle(handle)
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))],
+                             capture_output=True, text=True, timeout=10)
+        return out.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError, AttributeError, ValueError):
+        return None
+
+
+def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> bool:
+    """True if `pid` is our still-running process. `exe` (basename) and `created` (the creation
+    time recorded at start) guard against PID reuse: another python.exe is not ours."""
     if not pid:
+        return False
+    if created and _process_created(int(pid)) != created:
         return False
     if os.name == "nt":
         name = _process_name(int(pid))
@@ -204,7 +234,7 @@ def start(app_id, action_name, root=None):
     k = _key(app.id, action.name)
     if k in procs:
         rec = procs[k]
-        if _is_alive(rec.get("pid", 0), rec.get("exe")):
+        if _is_alive(rec.get("pid", 0), rec.get("exe"), rec.get("created")):
             raise RunnerError("already running")
         # stale: remove
         del procs[k]
@@ -246,6 +276,7 @@ def start(app_id, action_name, root=None):
         "app": app.id,
         "action": action.name,
         "pid": proc.pid,
+        "created": _process_created(proc.pid),
         "started_at": time.time(),
         "argv": argv,
         "log": str(log_path),
@@ -271,8 +302,8 @@ def stop(app_id, action_name):
     rec = procs.get(k)
     if rec is None:
         return {"app": app_id_n, "action": action_name, "stopped": True}
-    pid, exe = rec.get("pid"), rec.get("exe")
-    if pid and _is_alive(pid, exe):
+    pid, exe, created = rec.get("pid"), rec.get("exe"), rec.get("created")
+    if pid and _is_alive(pid, exe, created):
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
         else:
@@ -283,9 +314,9 @@ def stop(app_id, action_name):
                 except (ProcessLookupError, PermissionError, OSError):
                     pass
         deadline = time.time() + 5
-        while time.time() < deadline and _is_alive(pid, exe):
+        while time.time() < deadline and _is_alive(pid, exe, created):
             time.sleep(0.1)
-        if _is_alive(pid, exe):
+        if _is_alive(pid, exe, created):
             raise RunnerError(f"could not stop {app_id_n}:{action_name} (pid {pid}); record kept")
         child = _children.pop(int(pid), None)
         if child is not None:
@@ -310,7 +341,7 @@ def status(app_id=None):
         if app_id is not None and rec.get("app") != (app_id.strip().lower() if isinstance(app_id, str) else app_id):
             continue
         pid = rec.get("pid")
-        running = _is_alive(pid, rec.get("exe"))
+        running = _is_alive(pid, rec.get("exe"), rec.get("created"))
         if not running:
             del procs[k]
             changed = True
@@ -351,7 +382,7 @@ def open_app(app_id, root=None):
         raise RunnerError(f"unknown app: {app_id}")
     # if a served app is running, open its launch link (token included) or plain URL
     for rec in _load_procs().values():
-        if rec.get("app") != app_id_n or not _is_alive(rec.get("pid"), rec.get("exe")):
+        if rec.get("app") != app_id_n or not _is_alive(rec.get("pid"), rec.get("exe"), rec.get("created")):
             continue
         action = app.action(rec.get("action", ""))
         target = None

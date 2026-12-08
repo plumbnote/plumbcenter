@@ -373,13 +373,31 @@ class AppsPage(QWidget):
         box.setInformativeText(
             f"This deletes the folder {st.path if st else ''} including its .venv. "
             "Your provider keys and shared settings are kept. "
-            "Nothing is deleted if the folder has uncommitted changes or unpushed commits."
+            "Nothing is deleted if the folder has uncommitted changes, unpushed commits or stashes, "
+            "or was not installed by PlumbCenter."
         )
         delete_btn = box.addButton("Uninstall", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
         box.exec()
         if box.clickedButton() is not delete_btn:
             return
+        # Git-ignored files (.env, local databases) are user data: name them and ask again.
+        try:
+            ignored = installer.ignored_user_files(app_id, self._workspace_root)
+        except installer.InstallError as exc:
+            self._toast.error(f"Could not uninstall {card.spec.name}: {exc}")
+            return
+        if ignored:
+            box2 = QMessageBox(self)
+            box2.setIcon(QMessageBox.Icon.Critical)
+            box2.setWindowTitle(f"Delete your files in {card.spec.name}?")
+            box2.setText("This folder holds files that exist nowhere else. They will be permanently deleted:")
+            box2.setInformativeText("\n".join(ignored[:15]) + ("\n..." if len(ignored) > 15 else ""))
+            delete_files_btn = box2.addButton("Delete these files too", QMessageBox.ButtonRole.DestructiveRole)
+            box2.setDefaultButton(box2.addButton(QMessageBox.StandardButton.Cancel))
+            box2.exec()
+            if box2.clickedButton() is not delete_files_btn:
+                return
         card.set_busy(True, "Uninstalling...")
 
         def _on_ok(_res: dict) -> None:
@@ -390,6 +408,7 @@ class AppsPage(QWidget):
             installer.uninstall,
             app_id,
             root=self._workspace_root,
+            delete_ignored=bool(ignored),
             on_success=_on_ok,
             on_error=lambda msg: self._toast.error(f"Could not uninstall {card.spec.name}: {msg}"),
             on_done=lambda: card.set_busy(False),

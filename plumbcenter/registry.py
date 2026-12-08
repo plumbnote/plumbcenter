@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 GITHUB_OWNER = "plumbnote"
-# Checkouts cloned before the organisation rename still point here; GitHub redirects it.
-LEGACY_OWNERS = ("stepan4002",)
+# Checkouts cloned before the organisation rename still point at these exact repositories
+# (GitHub redirects them). Never a whole account: new names under it are not trusted.
+LEGACY_REPOS = frozenset(f"stepan4002/{name}" for name in (
+    "plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout", "plumbstudio"))
 
 
 @dataclass(frozen=True)
