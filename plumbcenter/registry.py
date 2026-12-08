@@ -101,7 +101,13 @@ REGISTRY: Tuple[AppSpec, ...] = (
     AppSpec("plumbstudio", "PlumbStudio", "A draft and approval workflow for marketing teams.",
             "released", ("plumbstudio",), extras="gui",
             actions=(_gui("plumbstudio.ui.app"), _demo())),
-    # PlumbBridge is not listed: its repository is private, so the hub cannot install it.
+    # A CLI and MCP stdio server, no window: "tools" lists the demo fixture's tool definitions.
+    AppSpec("plumbbridge", "PlumbBridge", "OpenAPI operations as agent tools (local MCP server).",
+            "preview", ("plumbbridge",),
+            actions=(Action("tools", "List demo tools", "run",
+                            ("{python}", "-m", "plumbbridge", "tools", "demo/fixture.json"),
+                            requires=("python",)),
+                     _demo())),
 )
 
 

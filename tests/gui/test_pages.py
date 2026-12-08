@@ -21,8 +21,8 @@ def test_apps_page_reflects_temp_workspace(qapp, isolated_settings, temp_workspa
 
     try:
         apps = win.apps_page
-        assert len(apps._cards) == len(REGISTRY) == 6
-        assert "2/6 installed" in apps.summary_badge.text()
+        assert len(apps._cards) == len(REGISTRY) == 7
+        assert "2/7 installed" in apps.summary_badge.text()
 
         pc_card = apps._cards["plumbcheck"]
         assert pc_card.install_btn.isHidden() is True
@@ -36,7 +36,7 @@ def test_apps_page_reflects_temp_workspace(qapp, isolated_settings, temp_workspa
         visible = [c for c in apps._cards.values() if not c.isHidden()]
         assert len(visible) == 2
         apps._set_filter("available")
-        assert len([c for c in apps._cards.values() if not c.isHidden()]) == 4
+        assert len([c for c in apps._cards.values() if not c.isHidden()]) == 5
 
         # Installed vs available: uninstall only where there is something to remove.
         assert pc_card.uninstall_btn.isHidden() is False

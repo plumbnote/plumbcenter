@@ -102,9 +102,9 @@ class TestScanAndGetStatus(unittest.TestCase):
     def test_scan_returns_all_registry_entries_in_order(self):
         # No checkouts installed
         statuses = scan(self.tmpdir)
-        self.assertEqual(len(statuses), 6)
+        self.assertEqual(len(statuses), 7)
         ids = [s.id for s in statuses]
-        self.assertEqual(ids, ["plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout", "plumbstudio"])
+        self.assertEqual(ids, ["plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout", "plumbstudio", "plumbbridge"])
         for s in statuses:
             self.assertFalse(s.installed)
             self.assertIsNone(s.path)
