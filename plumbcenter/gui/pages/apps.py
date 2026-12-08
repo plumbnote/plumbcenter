@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -97,6 +98,23 @@ def _try_get_provider_names(provider_store=None) -> Dict[str, str]:
             "ollama": "Ollama",
             "kilo": "Kilo",
         }
+
+
+def _ignored_files_box(parent: QWidget, name: str, ignored: List[str]):
+    """Second uninstall dialog. Lists *every* file that will be deleted, in a scrollable area."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Critical)
+    box.setWindowTitle(f"Delete your files in {name}?")
+    box.setText(f"These {len(ignored)} files exist nowhere else. They will be permanently deleted:")
+    listing = QPlainTextEdit("\n".join(ignored), box)
+    listing.setReadOnly(True)
+    listing.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    listing.setMinimumSize(460, 160)
+    layout = box.layout()   # QMessageBox lays out in a QGridLayout; add the list under the text
+    layout.addWidget(listing, layout.rowCount(), 0, 1, layout.columnCount())
+    delete_btn = box.addButton("Delete these files too", QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+    return box, delete_btn
 
 
 class AppsPage(QWidget):
@@ -410,13 +428,7 @@ class AppsPage(QWidget):
             self._toast.error(f"Could not uninstall {card.spec.name}: {exc}")
             return
         if ignored:
-            box2 = QMessageBox(self)
-            box2.setIcon(QMessageBox.Icon.Critical)
-            box2.setWindowTitle(f"Delete your files in {card.spec.name}?")
-            box2.setText("This folder holds files that exist nowhere else. They will be permanently deleted:")
-            box2.setInformativeText("\n".join(ignored[:15]) + ("\n..." if len(ignored) > 15 else ""))
-            delete_files_btn = box2.addButton("Delete these files too", QMessageBox.ButtonRole.DestructiveRole)
-            box2.setDefaultButton(box2.addButton(QMessageBox.StandardButton.Cancel))
+            box2, delete_files_btn = _ignored_files_box(self, card.spec.name, ignored)
             box2.exec()
             if box2.clickedButton() is not delete_files_btn:
                 return
