@@ -19,11 +19,15 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
-    """Never let a test read or write the developer's real ~/.plumbnote (providers.json, settings.json)."""
+    """Never let a test touch the developer's real ~/.plumbnote, hub root or OS keyring."""
     home = tmp_path_factory.mktemp("plumbnote_home_default")   # outside the test's own tmp_path
     state = tmp_path_factory.mktemp("plumbcenter_state_default")
     monkeypatch.setenv("PLUMBNOTE_HOME", str(home))
     monkeypatch.setenv("PLUMBCENTER_STATE", str(state))
+    monkeypatch.delenv("PLUMBCENTER_HOME", raising=False)   # a developer's hub root must not leak in
+    # ...nor the real OS keyring (Windows Credential Manager): a bare ProviderStore() gets memory.
+    from plumbcenter.providers import secrets, store
+    monkeypatch.setattr(store, "default_backend", secrets.MemoryBackend)
 
 
 _EXIT_STATUS = 0

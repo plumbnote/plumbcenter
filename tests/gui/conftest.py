@@ -23,6 +23,29 @@ def qapp():
     yield app
 
 
+@pytest.fixture(autouse=True)
+def _destroy_windows_after_each_test():
+    """Delete every window a test leaves behind.
+
+    ``win.close()`` only hides a window. Leaked windows stay alive in the session-wide
+    QApplication, and each later ``QApplication.setStyleSheet`` re-polishes all of their
+    widgets: the suite got slower with every test (11 minutes under load, read as a hang).
+    """
+    yield
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    if QApplication.instance() is None:
+        return
+    QThreadPool.globalInstance().waitForDone(30000)   # no worker may call back into a dead widget
+    QCoreApplication.processEvents()                  # deliver their queued results first
+    for widget in QApplication.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QCoreApplication.processEvents()
+
+
 @pytest.fixture()
 def isolated_settings(tmp_path: Path) -> QSettings:
     ini_path = tmp_path / "plumbcenter-settings.ini"
