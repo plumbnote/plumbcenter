@@ -14,7 +14,7 @@ are when each version was prepared on `main`.
 
 ### Changed
 
-- All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted for updates. `update` fast-forwards to `origin/<branch>` only and refuses a branch that tracks another remote.
+- All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted for updates. `update` only fast-forwards (to the latest release tag, or to `origin/<branch>` when the app has no release) and refuses a branch that tracks another remote.
 - A pip/pipx/exe-installed hub keeps apps in `~/.plumbnote/apps` and its state in `~/.plumbnote/plumbcenter`. Before, both landed inside the Python environment (`venv/Lib`, `site-packages`). Running from a git clone still uses sibling folders.
 - PlumbBridge is listed again now that its repository is public: `tools` prints the tool definitions for its demo OpenAPI fixture and `demo` runs its MCP round trip. It has no window.
 - `update` refuses a checkout whose `origin` is not the official repository.
