@@ -9,7 +9,7 @@ import pytest
 from plumbcenter import cli, discovery, installer, runner
 from plumbcenter.installer import InstallError
 from plumbcenter.registry import REGISTRY
-from tests.test_installer import _init_bare_remote
+from tests.test_installer import _init_bare_remote, make_checkout
 
 
 @pytest.fixture
@@ -119,7 +119,7 @@ def test_set_key_reads_stdin_and_keeps_the_key_out_of_files_and_output(tmp_path,
     assert cli.main(["providers", "set-key", "openai"]) == 0
     out = capsys.readouterr()
     assert "sk-test" not in out.out + out.err
-    assert backend.get("provider.openai") == "sk-test-0123456789abcdef"
+    assert backend.get("openai") == "sk-test-0123456789abcdef"
     assert "sk-test" not in (tmp_path / "providers.json").read_text()
 
     # ...and out of the diagnostics export.
@@ -144,7 +144,7 @@ def test_actions_use_the_apps_own_venv_and_src_layout(tmp_path):
 def test_a_launch_that_dies_at_once_reports_its_output(tmp_path, monkeypatch):
     from plumbcenter.registry import Action, AppSpec
 
-    (tmp_path / "hub" / "fakeapp" / ".git").mkdir(parents=True)
+    make_checkout(tmp_path / "hub" / "fakeapp", "fakeapp")
     app = AppSpec("fakeapp", "Fake", "t", "released", ("fakeapp",), actions=(
         Action("app", "Launch", "serve", ("{python}", "-c", "import no_such_module_xyz")),))
     monkeypatch.setattr(runner, "get_app", lambda _id: app)
@@ -185,13 +185,14 @@ def test_uninstall_deletes_nothing_when_the_folder_is_locked(local_remote, monke
 def test_set_up_picks_the_install_command_for_the_project_type(tmp_path, monkeypatch, marker, extras, expected):
     from plumbcenter.registry import AppSpec
 
-    checkout = tmp_path / "hub" / "fakeapp"
-    (checkout / ".git").mkdir(parents=True)
+    checkout = make_checkout(tmp_path / "hub" / "fakeapp", "fakeapp")
     (checkout / marker).write_text("")
     monkeypatch.setattr(runner, "get_app", lambda _id: AppSpec("fakeapp", "Fake", "t", "released", ("fakeapp",), extras=extras))
     monkeypatch.setattr(runner.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
-    monkeypatch.setattr(runner.subprocess, "run", lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    real_run = subprocess.run   # git (the origin check) still runs for real
+    monkeypatch.setattr(runner.subprocess, "run", lambda argv, **kw: real_run(argv, **kw) if argv[0] == "git"
+                        else calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
     res = runner.setup_venv("fakeapp", root=tmp_path / "hub")
     assert res["installed_requirements"] is True
     assert calls[-1][1:] == expected

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Dict, Any, Optional
+from urllib.parse import urlsplit, urlunsplit
 
 from .discovery import find_checkout, hub_root
 from .registry import AppSpec, LEGACY_REPOS, get_app
@@ -32,6 +33,8 @@ def _run_git(path: Path, args: list, timeout: int = 30) -> subprocess.CompletedP
     """Run git command in path, return CompletedProcess."""
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
+    # Never walk up into an enclosing repo: a broken checkout must not report its parent's state.
+    env["GIT_CEILING_DIRECTORIES"] = str(Path(path).resolve().parent)
     return subprocess.run(
         ["git", "-C", str(path)] + args,
         capture_output=True,
@@ -68,8 +71,16 @@ def _rmtree(path: Path) -> None:
     shutil.rmtree(path, onerror=_force)
 
 
+def _strip_userinfo(url: str) -> str:
+    """Drop ``user:token@`` from a scheme URL, so credentials are never compared or shown."""
+    parts = urlsplit(url.strip())
+    if parts.scheme and "@" in parts.netloc:
+        return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
+    return url.strip()
+
+
 def _norm_url(url: str) -> str:
-    url = url.strip().replace("\\", "/").rstrip("/").lower()
+    url = _strip_userinfo(url).replace("\\", "/").rstrip("/").lower()
     return url[:-4] if url.endswith(".git") else url
 
 
@@ -81,16 +92,35 @@ def _is_official_origin(app: AppSpec, origin: str) -> bool:
     return any(got in (f"https://github.com/{repo}", f"git@github.com:{repo}") for repo in repos)
 
 
+def origin_problem(app: AppSpec, checkout: Path) -> Optional[str]:
+    """None when ``checkout`` was cloned from the app's official repository, else a reason
+    that is safe to show (credentials in the origin URL are removed)."""
+    origin = _try_git(checkout, ["remote", "get-url", "origin"]).stdout.strip()
+    if _is_official_origin(app, origin):
+        return None
+    return f"{app.id}: origin of {checkout} is {_strip_userinfo(origin) or 'not set'}, not {app.clone_url}"
+
+
+def _tag_commit(target_dir: Path, tag: str) -> str:
+    """Commit a release tag points at, or "" when the checkout has no such tag."""
+    return _try_git(target_dir, ["rev-parse", "--verify", "-q", f"refs/tags/{tag}^{{commit}}"]).stdout.strip()
+
+
+def _head(target_dir: Path) -> str:
+    return _try_git(target_dir, ["rev-parse", "--short", "HEAD"]).stdout.strip()
+
+
 # Written into .git at install time: uninstall only deletes folders the hub cloned itself.
 _MARKER = "plumbcenter-installed"
 # Ignored paths that "Set up" or a build recreates; anything else ignored may be user data.
-_REBUILDABLE = (".venv", "venv", "node_modules", "__pycache__", "build", "dist", ".pytest_cache",
-                ".mypy_cache", ".ruff_cache", ".tox", ".cache", ".plumbcenter")
+# Generic names (build, dist, .cache...) only count at the top of the checkout: exports/dist/ may be data.
+_REBUILDABLE_TOP = (".venv", "venv", "build", "dist", ".tox", ".cache", ".plumbcenter")
+_REBUILDABLE_ANY = ("node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
 
 
 def _ignored_user_files(target_dir: Path) -> list:
     """Git-ignored paths in the checkout that are not rebuildable caches (.env, data/...)."""
-    res = _try_git(target_dir, ["status", "--porcelain", "--ignored"])
+    res = _try_git(target_dir, ["status", "--porcelain", "--ignored=matching"])
     if res.returncode != 0:
         raise InstallError(f"git could not inspect {target_dir} ({res.stderr.strip() or 'no output'}). "
                            "Nothing was deleted.")
@@ -100,7 +130,9 @@ def _ignored_user_files(target_dir: Path) -> list:
             continue
         path = line[3:].strip().strip('"')
         parts = [p for p in path.split("/") if p]
-        if not any(p in _REBUILDABLE or p.endswith((".egg-info", ".pyc")) for p in parts):
+        rebuildable = (parts and parts[0] in _REBUILDABLE_TOP) or any(
+            p in _REBUILDABLE_ANY or p.endswith((".egg-info", ".pyc")) for p in parts)
+        if not rebuildable:
             found.append(path)
     return found
 
@@ -112,8 +144,9 @@ def ignored_user_files(app_id: str, root: Optional[Path] = None) -> list:
     return _ignored_user_files(target_dir) if target_dir else []
 
 
-def install(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
-    """Clone app into root/dir_names[0]. Returns dict with ok/action/path."""
+def install(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) -> Dict[str, Any]:
+    """Clone app into root/dir_names[0], at release ``tag`` when given (else the default
+    branch). Returns dict with ok/action/path/commit."""
     app = get_app(app_id)
     if app is None:
         raise UnknownAppError(f"unknown app: {app_id}")
@@ -156,17 +189,30 @@ def install(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
 
     installed_dir = root / app.dir_names[0]
     (installed_dir / ".git" / _MARKER).write_text("cloned by plumbcenter\n", encoding="utf-8")
+    if tag:
+        sha = _tag_commit(installed_dir, tag)
+        if not sha:
+            _rmtree(installed_dir)
+            raise InstallError(f"{app_id}: release tag {tag} is not in {url}. Nothing was installed.")
+        # Fresh clone, nothing local to lose: move the branch back to the release commit.
+        reset = _try_git(installed_dir, ["reset", "--hard", "-q", sha])
+        if reset.returncode != 0:
+            _rmtree(installed_dir)
+            raise InstallError(f"{app_id}: could not check out {tag}: {reset.stderr.strip()}")
     return {
         "ok": True,
         "app": app_id,
         "path": str(installed_dir),
         "action": "cloned",
+        "ref": tag or "default branch",
+        "commit": _head(installed_dir),
         "output": result.stdout.strip(),
     }
 
 
-def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
-    """Fetch and pull with --ff-only. Returns dict with ok/action/path."""
+def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) -> Dict[str, Any]:
+    """Fetch, then fast-forward to release ``tag`` when given, else to ``origin/<branch>``.
+    Returns dict with ok/action/path/ref/commit."""
     app = get_app(app_id)
     if app is None:
         raise UnknownAppError(f"unknown app: {app_id}")
@@ -185,12 +231,10 @@ def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
         raise InstallError("target path escapes root")
 
     # Only pull code the hub will later run from the official repository.
-    origin = _try_git(target_dir, ["remote", "get-url", "origin"]).stdout.strip()
-    if not _is_official_origin(app, origin):
-        raise InstallError(
-            f"{app_id}: origin is {origin or 'not set'}, not {app.clone_url}. "
-            "The hub only updates official checkouts; update this one with git yourself."
-        )
+    problem = origin_problem(app, target_dir)
+    if problem:
+        raise InstallError(f"{problem}. The hub only updates official checkouts; "
+                           "update this one with git yourself.")
 
     # Check for dirty work tree: update refuses.
     if _try_git(target_dir, ["status", "--porcelain"]).stdout.strip():
@@ -211,15 +255,20 @@ def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
             "The hub only updates from the official origin; update this checkout with git yourself."
         )
     try:
-        fetch_result = _run_git(target_dir, ["fetch", "origin"], timeout=120)
-        pull_result = _run_git(target_dir, ["merge", "--ff-only", f"origin/{branch}"], timeout=120)
+        fetch_result = _run_git(target_dir, ["fetch", "--tags", "origin"], timeout=120)
+        # A failed fetch must not fast-forward to a stale origin/<branch>.
+        if fetch_result.returncode != 0:
+            raise InstallError(f"git fetch failed: {fetch_result.stderr.strip()}")
+        ref = f"origin/{branch}"
+        if tag:
+            ref = _tag_commit(target_dir, tag)
+            if not ref:
+                raise InstallError(f"{app_id}: release tag {tag} is not in {app.clone_url}")
+        pull_result = _run_git(target_dir, ["merge", "--ff-only", ref], timeout=120)
     except subprocess.TimeoutExpired:
         raise InstallError(f"git operations timed out for {app_id}")
     except FileNotFoundError:
         raise InstallError("git is not installed or not on PATH")
-
-    if fetch_result.returncode != 0:
-        raise InstallError(f"git fetch failed: {fetch_result.stderr.strip()}")
 
     if pull_result.returncode != 0:
         if "fast-forward" in pull_result.stderr.lower() or "not possible" in pull_result.stderr.lower():
@@ -237,16 +286,21 @@ def update(app_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
         "app": app_id,
         "path": str(target_dir),
         "action": action,
+        "ref": tag or f"origin/{branch}",
+        "commit": _head(target_dir),
         "output": out,
     }
 
 
 def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False,
-              delete_ignored: bool = False, foreign: bool = False) -> Dict[str, Any]:
+              delete_ignored: bool = False, foreign: bool = False,
+              confirmed_ignored: Optional[list] = None) -> Dict[str, Any]:
     """Delete an app's checkout. Refuses while it runs, and when the checkout holds anything
     that exists nowhere else. Each kind needs its own override: ``force`` for uncommitted
     changes and unpushed commits (any ref, detached HEAD, stashes), ``delete_ignored`` for
-    git-ignored user files (.env, data/), ``foreign`` for a folder the hub did not clone."""
+    git-ignored user files (.env, data/), ``foreign`` for a folder the hub did not clone.
+    ``confirmed_ignored``: the files the user was shown; with ``delete_ignored`` any other
+    ignored file found now (created after the prompt) makes the uninstall refuse."""
     app = get_app(app_id)
     if app is None:
         raise UnknownAppError(f"unknown app: {app_id}")
@@ -273,6 +327,11 @@ def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False,
             f"{app.id}: {trash} is left over from an interrupted uninstall. Nothing was deleted. "
             "Check that folder and delete it yourself, then uninstall again."
         )
+    if delete_ignored and confirmed_ignored is not None:
+        unseen = sorted(set(_ignored_user_files(target_dir)) - set(confirmed_ignored))
+        if unseen:
+            raise InstallError(f"{app.id}: new files appeared since you confirmed: {', '.join(unseen[:10])}. "
+                               "Nothing was deleted. Uninstall again to review them.")
     if not delete_ignored:
         ignored = _ignored_user_files(target_dir)
         if ignored:
