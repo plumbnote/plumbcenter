@@ -135,6 +135,7 @@ class AppCard(QFrame):
         self.provider_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.provider_btn.setToolTip("Click to configure default AI provider for this app")
         self.provider_btn.clicked.connect(lambda: self.provider_chip_clicked.emit(self.spec.id))
+        self.provider_btn.setVisible(spec.uses_providers)   # no "AI:" chip on apps that use no provider
         meta_row.addWidget(self.provider_btn, 0)
         root.addLayout(meta_row)
 

@@ -46,6 +46,7 @@ class AppSpec:
     actions: Tuple[Action, ...] = ()
     version_file: Optional[str] = None  # JSON file with a "version" key, e.g. package.json
     extras: str = ""                # pip extras "Set up" installs, e.g. "gui" -> pip install -e .[gui]
+    uses_providers: bool = True     # reads a default provider from providers.json (README "Works with")
 
     @property
     def repo(self) -> str:
@@ -75,7 +76,7 @@ def _gui(module: str) -> Action:
 REGISTRY: Tuple[AppSpec, ...] = (
     AppSpec(
         "plumbcheck", "PlumbCheck", "Local regression tests for what your AI agent does.",
-        "released", ("plumbcheck", "plumcheck"), version_file="package.json",
+        "released", ("plumbcheck", "plumcheck"), version_file="package.json", uses_providers=False,
         actions=(
             # The PlumbCheck demo exits 1 on purpose (it demonstrates caught regressions).
             Action("demo", "Run demo", "run", ("node", "bin/plumbcheck.js", "demo"),
@@ -97,14 +98,14 @@ REGISTRY: Tuple[AppSpec, ...] = (
             "beta", ("plumbgate",), extras="gui",
             actions=(_gui("plumbgate.gui"), _demo())),
     AppSpec("plumbscout", "PlumbScout", "Structured extraction and change detection.",
-            "released", ("plumbscout",),
+            "released", ("plumbscout",), uses_providers=False,
             actions=(_gui("plumbscout.gui"), _demo())),
     AppSpec("plumbstudio", "PlumbStudio", "A draft and approval workflow for marketing teams.",
             "beta", ("plumbstudio",), extras="gui",
             actions=(_gui("plumbstudio.ui.app"), _demo())),
     # A CLI and MCP stdio server, no window: "tools" lists the demo fixture's tool definitions.
     AppSpec("plumbbridge", "PlumbBridge", "OpenAPI operations as agent tools (local MCP server).",
-            "preview", ("plumbbridge",),
+            "preview", ("plumbbridge",), uses_providers=False,
             actions=(Action("tools", "List demo tools", "run",
                             ("{python}", "-m", "plumbbridge", "tools", "demo/fixture.json"),
                             requires=("python",)),
