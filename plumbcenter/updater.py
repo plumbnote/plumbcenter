@@ -395,8 +395,23 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
     status = {s.id: s for s in scan(root)}.get(app_id)
     if status is None:
         raise UpdaterError(f"unknown app: {app_id}")
-    rel = fetch(get_app(app_id).repo)
-    tag = rel.tag if rel else None
-    if not status.installed:
-        return installer.install(app_id, root=root, tag=tag)
-    return installer.update(app_id, root=root, tag=tag)
+    notice = None
+    try:
+        rel = fetch(get_app(app_id).repo)
+        tag = rel.tag if rel else None
+    except UpdaterError as exc:
+        # GitHub rate-limited or unreachable: git may still work, so don't block the install.
+        tag = _cached_release_tag(app_id)
+        target = f"the last known release {tag}" if tag else "the default branch"
+        notice = f"Could not check for a release ({exc}); using {target}."
+    res = (installer.install if not status.installed else installer.update)(app_id, root=root, tag=tag)
+    return {**res, "notice": notice} if notice else res
+
+
+def _cached_release_tag(app_id: str) -> Optional[str]:
+    """Tag of the last release seen for app_id in the update cache (from its release URL)."""
+    for row in load_cache().get("statuses", []):
+        url = row.get("release_url") or ""
+        if row.get("app_id") == app_id and "/releases/tag/" in url:
+            return url.rsplit("/releases/tag/", 1)[1] or None
+    return None

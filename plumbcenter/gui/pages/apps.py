@@ -370,7 +370,7 @@ class AppsPage(QWidget):
 
         def _on_ok(res: dict) -> None:
             self._toast.success(f"Installed {card.spec.name} ({res.get('ref')} at {res.get('commit')}) "
-                                f"into {res.get('path', '')}")
+                                f"into {res.get('path', '')} {res.get('notice') or ''}".strip())
             self.refresh()
 
         def _on_err(msg: str) -> None:
@@ -444,14 +444,15 @@ class AppsPage(QWidget):
 
         def _on_ok(res: dict) -> None:
             action = res.get("action", "updated")
-            self._toast.success(f"{card.spec.name}: {action} ({res.get('ref')} at {res.get('commit')})")
+            self._toast.success(f"{card.spec.name}: {action} ({res.get('ref')} at {res.get('commit')}) "
+                                f"{res.get('notice') or ''}".strip())
             self.refresh()
 
         def _on_err(msg: str) -> None:
             self._toast.error(f"Update failed for {card.spec.name}: {msg}")
 
         run_in_background(
-            updater.apply_update,   # release tag when there is one, else origin/<branch>
+            updater.apply_update,   # release tag when there is one, else the default branch
             app_id,
             root=root_path,
             on_success=_on_ok,

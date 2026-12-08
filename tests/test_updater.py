@@ -253,3 +253,23 @@ def test_update_cache_tolerates_missing_and_corrupt_files(tmp_path):
     assert updater.load_cache(bad) == {}
     bad.write_text(json.dumps({"statuses": []}), encoding="utf-8")
     assert updater.load_cache(bad)["statuses"] == []
+
+
+def test_apply_update_falls_back_when_github_is_unreachable(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(updater.installer, "install", lambda app, root=None, tag=None: calls.append(("install", app, tag)) or {"ok": True})
+    monkeypatch.setattr(updater.installer, "update", lambda app, root=None, tag=None: calls.append(("update", app, tag)) or {"ok": True})
+    monkeypatch.setattr(updater, "scan", lambda root=None: _statuses({"plumbdoctor": "1.0.0"}))
+
+    def down(repo):
+        raise updater.UpdaterError("GitHub rate limit reached; try again later")
+
+    # No cache: the default branch, with a message the GUI can show.
+    res = updater.apply_update("plumbgate", root=tmp_path, fetcher=down)
+    assert calls == [("install", "plumbgate", None)] and "default branch" in res["notice"]
+    # Cached release: its tag (taken from the release URL, so a "v" prefix survives).
+    row = updater.UpdateStatus("plumbdoctor", "PlumbDoctor", True, "1.0.0")
+    row.latest, row.release_url = "2.0.0", "https://github.com/plumbnote/plumbdoctor/releases/tag/v2.0.0"
+    updater.save_cache([row])
+    res = updater.apply_update("plumbdoctor", root=tmp_path, fetcher=down)
+    assert calls[-1] == ("update", "plumbdoctor", "v2.0.0") and "v2.0.0" in res["notice"]
