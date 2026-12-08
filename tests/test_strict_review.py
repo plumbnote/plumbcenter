@@ -271,6 +271,18 @@ def test_keys_use_the_contract_name_and_legacy_names_are_migrated(tmp_path):
     assert backend.get("groq") is None
 
 
+def test_saving_a_new_key_removes_the_legacy_copy(tmp_path):
+    from plumbcenter.providers.secrets import MemoryBackend
+    from plumbcenter.providers.store import ProviderStore
+
+    backend = MemoryBackend()
+    store = ProviderStore(home=tmp_path, secrets=backend)
+    backend.set("provider.groq", "gsk-old-0123456789abcdef")
+    store.configure("groq", api_key="gsk-rotated-0123456789abcdef", enabled=True)
+    assert backend.get("groq") == "gsk-rotated-0123456789abcdef" and backend.get("provider.groq") is None
+    assert store.get_key("groq") == "gsk-rotated-0123456789abcdef"
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="DPAPI is Windows-only")
 def test_dpapi_fallback_writes_the_file_siblings_read_and_migrates_old_files(tmp_path):
     import json

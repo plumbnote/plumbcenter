@@ -154,6 +154,10 @@ class ProviderStore:
                     self.secrets.set(_secret_name(spec.id), key_text)
                 except Exception as exc:
                     raise ProviderError(_redact(str(exc), key_text)) from None
+                try:   # a rotated key must not survive under the legacy name
+                    self.secrets.delete(_legacy_secret_name(spec.id))
+                except Exception:  # noqa: BLE001 - best effort; the new key is already saved
+                    pass
                 entry["secret"] = getattr(self.secrets, "kind", "keyring")
 
         clean = self._public_entry(entry)
