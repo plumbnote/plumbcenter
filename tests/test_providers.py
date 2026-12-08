@@ -99,10 +99,10 @@ class DpapiRedactionTests(unittest.TestCase):
             self.skipTest("DPAPI is Windows-only")
         home = tempfile.mkdtemp()
         backend = DpapiFileBackend(home=home)
-        backend.set("provider.openai", SENTINEL)
+        backend.set("openai", SENTINEL)
         raw = b"".join(path.read_bytes() for path in Path(home).rglob("*") if path.is_file())
         self.assertNotIn(SENTINEL.encode("utf-8"), raw)
-        self.assertEqual(backend.get("provider.openai"), SENTINEL)
+        self.assertEqual(backend.get("openai"), SENTINEL)
 
 
 class TesterTests(unittest.TestCase):

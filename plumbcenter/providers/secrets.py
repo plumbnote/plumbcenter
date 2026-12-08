@@ -1,7 +1,9 @@
 """Secret storage for provider API keys.
 
 Keys never belong in JSON, logs, QSettings, exceptions, or test output.
-Service name is ``plumbnote``. Account names are ``provider.<id>``.
+Service name is ``plumbnote``. Account names are the bare provider id (``openai``), as
+docs/PROVIDERS-CONTRACT.md says and PlumbDoctor/PlumbStudio read. Before 1.2.0 PlumbCenter
+used ``provider.<id>``; ProviderStore migrates those on first read.
 """
 
 from __future__ import annotations
@@ -67,6 +69,8 @@ class MemoryBackend:
 class KeyringBackend:
     """OS keyring (Windows Credential Manager, macOS Keychain, Secret Service)."""
 
+    kind = "keyring"   # written to providers.json "secret" so readers know where to look
+
     def __init__(self, service: str = SERVICE_NAME) -> None:
         self.service = service
 
@@ -103,20 +107,24 @@ class KeyringBackend:
 class DpapiFileBackend:
     """Per-user DPAPI file fallback (Windows CryptProtectData, current user only).
 
-    Blobs live in ``PLUMBNOTE_HOME/secrets/``. CryptProtectData is called without
-    CRYPTPROTECT_LOCAL_MACHINE, so only the current Windows user can decrypt.
+    Blobs live in ``PLUMBNOTE_HOME/secrets/<name>.bin`` (the name PlumbDoctor and PlumbStudio
+    read). ``<name>.dpapi`` files written before 1.2.0 are still read and deleted.
+    CryptProtectData is called without CRYPTPROTECT_LOCAL_MACHINE, so only the current
+    Windows user can decrypt.
     """
+
+    kind = "dpapi"
 
     def __init__(self, home=None) -> None:
         self.home = _home(home)
         self.directory = self.home / "secrets"
 
-    def _path(self, name: str) -> Path:
-        return self.directory / f"{_safe_filename(name)}.dpapi"
+    def _path(self, name: str, suffix: str = ".bin") -> Path:
+        return self.directory / f"{_safe_filename(name)}{suffix}"
 
     def get(self, name: str) -> Optional[str]:
-        path = self._path(name)
-        if not path.is_file():
+        path = next((p for p in (self._path(name), self._path(name, ".dpapi")) if p.is_file()), None)
+        if path is None:
             return None
         blob = path.read_bytes()
         return _dpapi_unprotect(blob).decode("utf-8")
@@ -125,16 +133,16 @@ class DpapiFileBackend:
         blob = _dpapi_protect(value.encode("utf-8"))
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self._path(name)
-        tmp = path.with_suffix(".dpapi.tmp")
+        tmp = path.with_suffix(".bin.tmp")
         tmp.write_bytes(blob)
         os.replace(tmp, path)
 
     def delete(self, name: str) -> None:
-        path = self._path(name)
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            return
+        for path in (self._path(name), self._path(name, ".dpapi")):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def _require_windows() -> None:
