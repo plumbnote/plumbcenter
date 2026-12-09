@@ -17,7 +17,7 @@ are when each version was prepared on `main`.
 
 ### Changed
 
-- All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted for updates. `update` only fast-forwards (to the latest release tag, or to `origin/<branch>` when the app has no release) and refuses a branch that tracks another remote.
+- All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted; `update` first points their `origin` at `github.com/plumbnote/<app>`, because the old account name is no longer registered and must never serve a fetch. `update` only fast-forwards (to the latest release tag, or to `origin/<branch>` when the app has no release) and refuses a branch that tracks another remote.
 - A pip/pipx/exe-installed hub keeps apps in `~/.plumbnote/apps` and its state in `~/.plumbnote/plumbcenter`. Before, both landed inside the Python environment (`venv/Lib`, `site-packages`). Running from a git clone still uses sibling folders.
 - PlumbBridge is listed again now that its repository is public: `tools` prints the tool definitions for its demo OpenAPI fixture and `demo` runs its MCP round trip. It has no window.
 - `update` refuses a checkout whose `origin` is not the official repository.
@@ -27,6 +27,8 @@ are when each version was prepared on `main`.
 ### Security
 
 - Run, Launch and Set up only run checkouts whose `origin` is the official repository. Before, any folder with an app's name under the apps folder (for a source clone: its parent folder) was executed.
+- An app card is no longer "Healthy" when Launch would refuse it: a checkout whose `origin` is not official, or a Python older than the app's `requires-python`, is an error on the card.
+- A Windows DPAPI key file left as `secrets/<id>.dpapi` is renamed to `secrets/<id>.bin` when read, and removed when a new key is saved, so no sibling app can read a rotated key from it.
 - Credentials in a checkout's origin URL are removed before comparison and from every error message; the diagnostics redactor also scrubs `scheme://user:pass@`.
 - Install and update go to the app's latest GitHub release tag (default branch only when there is no release; `--tag` / `--main` on the CLI) and report the commit. "Update to vX" no longer pulls whatever is on `main`. A checkout past its release shows "Not a release", not "Up to date".
 - The hub's own download needs a published SHA-256 (fails closed without one), is Windows-only, and gets the Mark-of-the-Web. The UI says this checks integrity, not authorship (the exe is not code-signed).

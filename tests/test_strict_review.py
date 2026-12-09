@@ -354,3 +354,96 @@ def test_update_all_exits_2_when_any_update_fails(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(cli, "_update", boom)
     assert cli.main(["--root", str(root), "update", "--all", "--main"]) == 2
     assert "cannot reach the remote" in capsys.readouterr().err
+
+
+# -- Pass 1 (overnight) hostile re-review --------------------------------------------------
+
+def test_update_moves_a_pre_rename_origin_to_the_official_repo_before_fetching(tmp_path, monkeypatch):
+    # github.com/stepan4002 is no longer a registered account: a fetch must never go there.
+    bare = _init_bare_remote(tmp_path, "plumbdoctor")
+    monkeypatch.setattr(installer, "clone_url_for", lambda app: str(bare))
+    root = tmp_path / "hub"
+    installer.install("plumbdoctor", root)
+    checkout = root / "plumbdoctor"
+    _git(checkout, "remote", "set-url", "origin", "https://github.com/stepan4002/plumbdoctor.git")
+    assert installer.update("plumbdoctor", root)["action"] == "up-to-date"   # fetched from `bare`, no network
+    url = subprocess.run(["git", "-C", str(checkout), "remote", "get-url", "origin"],
+                         capture_output=True, text=True).stdout.strip()
+    assert url == str(bare)
+
+
+def test_health_flags_a_foreign_checkout_that_launch_would_refuse(tmp_path):
+    make_checkout(tmp_path / "hub" / "plumbgate", "plumbgate", origin="https://example.invalid/x.git")
+    health = runner.health("plumbgate", root=tmp_path / "hub")
+    assert health["state"] == "error" and "not a checkout of the official repository" in health["reasons"]
+
+
+def test_health_flags_a_python_older_than_the_app_needs(tmp_path):
+    checkout = make_checkout(tmp_path / "hub" / "plumbgate", "plumbgate")
+    (checkout / "pyproject.toml").write_text('[project]\nrequires-python = ">=9.99"\n')
+    health = runner.health("plumbgate", root=tmp_path / "hub")
+    assert health["state"] == "error" and any("needs Python 9.99" in r for r in health["reasons"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI is Windows-only")
+def test_dpapi_bare_id_dpapi_file_is_renamed_to_bin_and_a_rotated_key_leaves_no_old_file(tmp_path):
+    from plumbcenter.providers import secrets
+
+    backend = secrets.DpapiFileBackend(home=tmp_path)
+    (tmp_path / "secrets").mkdir()
+    old = tmp_path / "secrets" / "openai.dpapi"
+    old.write_bytes(secrets._dpapi_protect(b"sk-old-0123456789abcdef"))
+    assert backend.get("openai") == "sk-old-0123456789abcdef"
+    assert (tmp_path / "secrets" / "openai.bin").is_file() and not old.exists()   # PlumbDoctor reads .bin only
+
+    old.write_bytes(secrets._dpapi_protect(b"sk-stale-0123456789abcdef"))       # PlumbStudio reads .dpapi first
+    backend.set("openai", "sk-rotated-0123456789abcdef")
+    assert not old.exists() and backend.get("openai") == "sk-rotated-0123456789abcdef"
+
+
+def test_a_newer_key_is_never_overwritten_by_a_legacy_one():
+    from plumbcenter.providers.secrets import MemoryBackend
+    from plumbcenter.providers.store import ProviderStore
+    import tempfile
+
+    backend = MemoryBackend()
+    store = ProviderStore(home=tempfile.mkdtemp(), secrets=backend)
+    backend.set("openai", "sk-new-0123456789abcdef")
+    backend.set("provider.openai", "sk-old-0123456789abcdef")
+    assert store.get_key("openai") == "sk-new-0123456789abcdef"
+    assert backend.get("openai") == "sk-new-0123456789abcdef"
+
+
+def test_stored_names_match_the_providers_contract_doc(tmp_path, monkeypatch):
+    """What sibling apps read (docs/PROVIDERS-CONTRACT.md) is what PlumbCenter writes, before and
+    after migrating a pre-1.2.0 entry. A fake keyring module: the real OS keyring is never touched."""
+    import types
+    from pathlib import Path
+
+    from plumbcenter.providers import secrets
+    from plumbcenter.providers.store import ProviderStore
+
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "PROVIDERS-CONTRACT.md").read_text(encoding="utf-8")
+    doc = " ".join(doc.split())
+    for phrase in ("service `plumbnote`", "username = the provider id", "`secrets/<id>.bin`",
+                   "`provider.<id>` (keyring)", "`secrets/provider.<id>.dpapi`"):
+        assert phrase in doc
+
+    vault = {}
+    fake = types.SimpleNamespace(
+        get_password=lambda s, u: vault.get((s, u)),
+        set_password=lambda s, u, p: vault.__setitem__((s, u), p),
+        delete_password=lambda s, u: vault.pop((s, u), None))
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    store = ProviderStore(home=tmp_path, secrets=secrets.KeyringBackend())
+    store.configure("openai", api_key="sk-contract-0123456789abcdef", enabled=True)
+    vault[("plumbnote", "provider.groq")] = "gsk-legacy-0123456789abcdef"
+    assert store.get_key("groq") == "gsk-legacy-0123456789abcdef"
+    assert set(vault) == {("plumbnote", "openai"), ("plumbnote", "groq")}
+
+    if sys.platform == "win32":
+        store = ProviderStore(home=tmp_path, secrets=secrets.DpapiFileBackend(home=tmp_path))
+        store.configure("openai", api_key="sk-contract-0123456789abcdef", enabled=True)
+        (tmp_path / "secrets" / "provider.groq.dpapi").write_bytes(secrets._dpapi_protect(b"gsk-legacy-01234567"))
+        assert store.get_key("groq") == "gsk-legacy-01234567"
+        assert sorted(p.name for p in (tmp_path / "secrets").iterdir()) == ["groq.bin", "openai.bin"]
