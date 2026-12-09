@@ -26,9 +26,9 @@ Please give us a reasonable time to fix the issue before you disclose it.
   `origin` is not the official repository. `update` also refuses a branch that tracks another remote, and
   fast-forwards only (to the release tag, or `origin/<branch>`). Commit and tag signatures are not verified,
   and Set up installs unpinned dependencies from PyPI: installing an app means trusting it. Checkouts cloned before the organisation rename may still have
-  `github.com/stepan4002/<app>` as origin; those exact repositories (one per Plumbnote app) are accepted. Residual risk: that
-  trust rests on GitHub's redirect and on who controls the old account name. Run
-  `git remote set-url origin https://github.com/plumbnote/<app>.git` in such a checkout to remove it.
+  `github.com/stepan4002/<app>` as origin; those exact repositories (one per Plumbnote app) are accepted. Running them trusts
+  the code already on disk; `update` first points `origin` at `github.com/plumbnote/<app>`, because the old
+  account name is no longer registered and anyone could claim it.
 - **Downloads are never run.** The updater saves a release asset to the hub's downloads folder only when the
   release publishes a SHA-256 (GitHub's digest or a `.sha256` file) and the file matches it; on Windows it
   is marked as downloaded from the internet. This checks integrity, not authorship: whoever can publish a

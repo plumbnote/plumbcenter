@@ -84,13 +84,20 @@ def _norm_url(url: str) -> str:
     return url[:-4] if url.endswith(".git") else url
 
 
-def _is_official_origin(app: AppSpec, origin: str) -> bool:
+def _on_github(origin: str, repos) -> bool:
     got = _norm_url(origin)
-    if got == _norm_url(clone_url_for(app)):
-        return True
-    repos = [app.repo.lower()] + [r for r in LEGACY_REPOS if r.endswith("/" + app.id)]
     return any(got in (f"https://github.com/{repo}", f"git@github.com:{repo}", f"ssh://github.com/{repo}")
                for repo in repos)
+
+
+def _legacy_repos(app: AppSpec) -> list:
+    return [r for r in LEGACY_REPOS if r.endswith("/" + app.id)]
+
+
+def _is_official_origin(app: AppSpec, origin: str) -> bool:
+    if _norm_url(origin) == _norm_url(clone_url_for(app)):
+        return True
+    return _on_github(origin, [app.repo.lower()] + _legacy_repos(app))
 
 
 def origin_problem(app: AppSpec, checkout: Path) -> Optional[str]:
@@ -255,6 +262,12 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
             f"{app_id}: branch {branch} tracks the remote '{upstream_remote}', not origin. "
             "The hub only updates from the official origin; update this checkout with git yourself."
         )
+    # A pre-rename origin (github.com/stepan4002/<app>) only works through GitHub's redirect, and
+    # that account name is no longer registered: whoever claims it would serve the next fetch.
+    if _on_github(_try_git(target_dir, ["remote", "get-url", "origin"]).stdout.strip(), _legacy_repos(app)):
+        moved = _try_git(target_dir, ["remote", "set-url", "origin", clone_url_for(app)])
+        if moved.returncode != 0:
+            raise InstallError(f"{app_id}: could not point origin at {app.clone_url}: {moved.stderr.strip()}")
     try:
         fetch_result = _run_git(target_dir, ["fetch", "--tags", "origin"], timeout=120)
         # A failed fetch must not fast-forward to a stale origin/<branch>.
