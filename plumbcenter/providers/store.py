@@ -22,7 +22,9 @@ __all__ = ["ProviderConfig", "ProviderError", "ProviderStore", "plumbnote_home"]
 
 
 class ProviderError(Exception):
-    pass
+    def __init__(self, message: str = "", exit_code: int = 2) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code   # README "Exit codes": 1 refused by a safety check, 2 bad input, 3 runtime
 
 
 @dataclass(frozen=True)
@@ -153,7 +155,7 @@ class ProviderStore:
                 try:
                     self.secrets.set(_secret_name(spec.id), key_text)
                 except Exception as exc:
-                    raise ProviderError(_redact(str(exc), key_text)) from None
+                    raise ProviderError(_redact(str(exc), key_text), exit_code=3) from None
                 try:   # a rotated key must not survive under the legacy name
                     self.secrets.delete(_legacy_secret_name(spec.id))
                 except Exception:  # noqa: BLE001 - best effort; the new key is already saved
@@ -171,7 +173,7 @@ class ProviderStore:
         try:
             self._delete_secret(spec.id)
         except Exception as exc:
-            raise ProviderError("could not clear the stored key") from exc
+            raise ProviderError("could not clear the stored key", exit_code=3) from exc
         data = self._load()
         entry = data["providers"].get(spec.id)
         if isinstance(entry, dict) and "secret" in entry:
@@ -186,7 +188,7 @@ class ProviderStore:
         try:
             value = self._read_secret(spec.id)
         except Exception as exc:
-            raise ProviderError("could not read the stored key") from exc
+            raise ProviderError("could not read the stored key", exit_code=3) from exc
         if value is None or value == "":
             return None
         return value
@@ -196,7 +198,7 @@ class ProviderStore:
         try:
             self._delete_secret(spec.id)
         except Exception:
-            raise ProviderError("could not delete the stored key") from None
+            raise ProviderError("could not delete the stored key", exit_code=3) from None
         data = self._load()
         data["providers"].pop(spec.id, None)
         data["defaults"] = {
@@ -274,7 +276,7 @@ class ProviderStore:
         if not secret:
             return
         if secret in json.dumps(payload):
-            raise ProviderError("refusing to write a secret into providers.json")
+            raise ProviderError("refusing to write a secret into providers.json", exit_code=3)
 
     def _load(self) -> dict:
         if not self.path.is_file():
@@ -284,7 +286,7 @@ class ProviderStore:
         except json.JSONDecodeError as exc:
             raise ProviderError(f"providers.json is not valid JSON: {exc}") from exc
         except OSError as exc:
-            raise ProviderError(f"could not read providers.json: {exc}") from exc
+            raise ProviderError(f"could not read providers.json: {exc}", exit_code=3) from exc
         if not isinstance(data, dict):
             raise ProviderError("providers.json must be a JSON object")
         data.setdefault("version", 1)

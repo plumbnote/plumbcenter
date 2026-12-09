@@ -141,8 +141,8 @@ class TestCLI(unittest.TestCase):
             exit_code, _, err = self._run_cli(['--root', str(self.root), 'update', '--all', '--main'])
         finally:
             installer.clone_url_for = original
-        # The fixture checkout is dirty, so the update fails: one line, exit 2, no traceback.
-        self.assertEqual(exit_code, 2)
+        # The fixture checkout is dirty, so the update is refused: one line, exit 1, no traceback.
+        self.assertEqual(exit_code, 1)
         self.assertIn('plumbcenter: plumbdoctor:', err)
         self.assertNotIn('Traceback', err)
 

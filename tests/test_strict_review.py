@@ -344,7 +344,7 @@ def test_cli_install_pins_the_latest_release(tagged_remote, monkeypatch, capsys)
     assert cli.main(["--root", str(tagged_remote), "install", "plumbdoctor"]) == 2 and len(asked) == 1
 
 
-def test_update_all_exits_2_when_any_update_fails(tmp_path, monkeypatch, capsys):
+def test_update_all_exits_with_the_worst_failure(tmp_path, monkeypatch, capsys):
     root = tmp_path / "hub"
     make_checkout(root / "plumbdoctor", "plumbdoctor")
 
@@ -352,7 +352,7 @@ def test_update_all_exits_2_when_any_update_fails(tmp_path, monkeypatch, capsys)
         raise InstallError("cannot reach the remote")
 
     monkeypatch.setattr(cli, "_update", boom)
-    assert cli.main(["--root", str(root), "update", "--all", "--main"]) == 2
+    assert cli.main(["--root", str(root), "update", "--all", "--main"]) == 3   # runtime error
     assert "cannot reach the remote" in capsys.readouterr().err
 
 

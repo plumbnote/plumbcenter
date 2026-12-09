@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import traceback
 from typing import List, Optional
 
 from . import __version__, discovery
@@ -128,12 +130,8 @@ def _cmd_install(args) -> int:
     root = discovery.hub_root(args.root)
     try:
         result = _install(args.app, root, tag=_release_tag(args.app, args, root, want_installed=False))
-    except UnknownAppError as e:
-        return _fail(str(e), code=2)
     except InstallError as e:
-        return _fail(str(e))
-    except Exception as e:
-        return _fail(str(e))
+        return _fail(str(e), e.exit_code)
     print(f"{result['action']}: {result['app']} -> {result['path']}" + (f" ({result['ref']} at {result['commit']})" if result.get('commit') else ""))
     if result.get("output"):
         print(result["output"])
@@ -146,15 +144,15 @@ def _cmd_uninstall(args) -> int:
         if not args.yes:
             st = discovery.get_status(args.app, root)
             if st.installed and input(f"Delete {st.path}? [y/N] ").strip().lower() not in ("y", "yes"):
-                return _fail("cancelled")
+                return _fail("cancelled; nothing was deleted", code=1)
         result = _uninstall(args.app, root, force=args.force, delete_ignored=args.delete_ignored,
                             foreign=args.foreign)
     except (KeyError, UnknownAppError):
         return _fail(f"unknown app: {args.app}", code=2)
     except EOFError:
-        return _fail("no confirmation given; pass --yes to uninstall without a prompt")
+        return _fail("no confirmation given; pass --yes to uninstall without a prompt", code=2)
     except InstallError as e:
-        return _fail(str(e))
+        return _fail(str(e), e.exit_code)
     print(f"uninstalled: {result['app']} (deleted {result['path']})")
     return 0
 
@@ -164,7 +162,7 @@ def _cmd_update(args) -> int:
     if args.all and args.tag:
         return _fail("--tag needs one app id, not --all", code=2)
     if args.all:
-        failures = 0
+        worst = 0
         for st in discovery.scan(root):
             if not st.installed:
                 continue
@@ -173,16 +171,14 @@ def _cmd_update(args) -> int:
                 print(f"{result['action']}: {st.id}")
             except InstallError as e:
                 print(f"plumbcenter: {st.id}: {e}", file=sys.stderr)
-                failures += 1
-        return 2 if failures else 0
+                worst = max(worst, e.exit_code)
+        return worst
     if not args.app:
         return _fail("update needs an app id or --all", code=2)
     try:
         result = _update(args.app, root, tag=_release_tag(args.app, args, root, want_installed=True))
-    except UnknownAppError as e:
-        return _fail(str(e), code=2)
     except InstallError as e:
-        return _fail(str(e))
+        return _fail(str(e), e.exit_code)
     print(f"{result['action']}: {result['app']} -> {result['path']}" + (f" ({result['ref']} at {result['commit']})" if result.get('commit') else ""))
     if result.get("output"):
         print(result["output"])
@@ -215,13 +211,17 @@ def _cmd_run(args) -> int:
     try:
         result = runner_mod.run_action(app.id, name, root=discovery.hub_root(args.root))
     except runner_mod.RunnerError as e:
-        return _fail(str(e))
+        return _fail(str(e), e.exit_code)
     out = result.get("output", "")
     if out:
         print(out, file=sys.stdout if result["ok"] else sys.stderr)
     if result["ok"]:
         return 0
-    return _fail(f"{app.id} {name} failed (exit {result.get('exit_code')})")
+    # The app's own code passes through (Plumb apps share this table); a timeout or a
+    # signal (no usable code) is a runtime error.
+    code = result.get("exit_code")
+    _fail(f"{app.id} {name} failed (exit {code})")
+    return code if isinstance(code, int) and 0 < code < 256 else 3
 
 
 def _cmd_start(args) -> int:
@@ -233,7 +233,7 @@ def _cmd_start(args) -> int:
     try:
         result = runner_mod.start(app.id, name, root=discovery.hub_root(args.root))
     except runner_mod.RunnerError as e:
-        return _fail(str(e))
+        return _fail(str(e), e.exit_code)
     print(f"started {app.id}/{name} (pid {result['pid']}), log: {result['log']}")
     if app.action(name).url_pattern:
         print("tip: `plumbcenter ps` shows the URL once the app prints it")
@@ -251,7 +251,7 @@ def _cmd_stop(args) -> int:
     try:
         result = runner_mod.stop(app.id, name)
     except runner_mod.RunnerError as e:
-        return _fail(str(e))
+        return _fail(str(e), e.exit_code)
     print(f"stopped {app.id}/{name}" if result.get("was_running") else f"{app.id}/{name} was not running")
     return 0
 
@@ -287,9 +287,9 @@ def _cmd_open(args) -> int:
     try:
         result = runner_mod.open_app(app.id, root=discovery.hub_root(args.root))
     except runner_mod.RunnerError as e:
-        return _fail(str(e))
+        return _fail(str(e), e.exit_code)
     if not result.get("opened"):
-        return _fail(f"{app.id} is not installed; nothing to open")
+        return _fail(f"{app.id} is not installed; nothing to open", code=2)
     print(f"opened {result['opened']}")
     return 0
 
@@ -299,7 +299,7 @@ def _cmd_gui(args) -> int:
     try:
         from .gui.app import main as gui_main
     except Exception as exc:
-        return _fail(f"GUI is not available: {exc}")
+        return _fail(f"GUI is not available: {exc}", code=3)
     argv = ["plumbcenter"]
     if getattr(args, "minimized", False):
         argv.append("--minimized")
@@ -308,7 +308,7 @@ def _cmd_gui(args) -> int:
     try:
         code = gui_main(argv)
     except Exception as exc:
-        return _fail(str(exc))
+        return _fail(str(exc), code=3)
     return int(code or 0)
 
 
@@ -320,7 +320,7 @@ def _cmd_updates(args) -> int:
         try:
             statuses = updater.check_updates(root=discovery.hub_root(args.root))
         except Exception as exc:  # noqa: BLE001 - check_updates already isolates per-app failures
-            return _fail(str(exc))
+            return _fail(str(exc), code=3)
         if not args.no_cache:
             updater.save_cache(statuses)
         rows = [updater.status_to_dict(s) for s in statuses]
@@ -385,7 +385,7 @@ def _cmd_providers_health(args) -> int:
         store = ProviderStore()
         entries = health.ping_all(store)
     except ProviderError as exc:
-        return _fail(str(exc))
+        return _fail(str(exc), exc.exit_code)
     snap = history.snapshot(entries)
     if not args.no_record:
         history.record(entries, checked_at=snap["checked_at"])
@@ -393,7 +393,7 @@ def _cmd_providers_health(args) -> int:
     if args.json:
         print(json.dumps({"checked_at": None if args.no_record else snap["checked_at"],
                           "summary": summary, "providers": snap["providers"]}, indent=2))
-        return 0
+        return 1 if summary["failed"] else 0
     if not args.no_record:
         print(f"recorded: {snap['checked_at']}")
     headers = ["provider", "state", "latency_ms", "quota"]
@@ -402,7 +402,7 @@ def _cmd_providers_health(args) -> int:
     print(_table(headers, rows))
     print(f"{summary['ok']} ok, {summary['failed']} failed, {summary['skipped']} skipped"
           f" (avg {summary['avg_latency_ms']} ms)")
-    return 0
+    return 1 if summary["failed"] else 0   # the check ran and a provider is down
 
 
 def _provider_row(cfg) -> dict:
@@ -425,7 +425,7 @@ def _cmd_providers_list(args) -> int:
     try:
         rows = [_provider_row(cfg) for cfg in ProviderStore().list()]
     except ProviderError as exc:
-        return _fail(str(exc))
+        return _fail(str(exc), exc.exit_code)
     if args.json:
         print(json.dumps(rows, indent=2))
         return 0
@@ -458,9 +458,9 @@ def _cmd_providers_set_key(args) -> int:
         store = ProviderStore()
         store.configure(args.provider, api_key=key, enabled=True)
         if store.get_key(args.provider) != key:   # a backend that accepts and forgets
-            return _fail("the credential store did not keep the key; check `plumbcenter gui` > Diagnostics")
+            return _fail("the credential store did not keep the key; check `plumbcenter gui` > Diagnostics", code=3)
     except ProviderError as exc:
-        return _fail(str(exc), code=2)
+        return _fail(str(exc), exc.exit_code)
     print(f"key saved for {args.provider.strip().lower()} (encrypted by the OS credential store, never written to providers.json)")
     return 0
 
@@ -482,7 +482,7 @@ def _cmd_providers_set_default(args) -> int:
     try:
         ProviderStore().set_default(args.app, provider_id)
     except ProviderError as exc:
-        return _fail(str(exc))
+        return _fail(str(exc), exc.exit_code)
     if provider_id is None:
         print(f"default cleared: {args.app.strip().lower()}")
     else:
@@ -493,9 +493,13 @@ def _cmd_providers_set_default(args) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="plumbcenter", description="PlumbCenter hub CLI",
-        epilog="exit codes (shared by all Plumb apps): 0 success; 1 the check ran and found something "
-               "(not used here); 2 could not do it (usage, unknown app, failed command); 130 interrupted.")
+        epilog="exit codes (shared by all Plumb apps): 0 success; 1 ran fine but the result is negative "
+               "(a safety check refused, a provider is down); 2 usage or input error (bad flags, unknown "
+               "app, not installed); 3 runtime error (network, git, missing tool, internal); 130 interrupted. "
+               "`run` passes the app's own exit code through.")
     parser.add_argument("--version", action="version", version=f"plumbcenter {__version__}")
+    parser.add_argument("--debug", action="store_true",
+                        help="print a traceback on unexpected errors (or set PLUMB_DEBUG=1)")
     parser.add_argument("--root", dest="root", default=None,
                         help="folder that holds the app checkouts (default: $PLUMBCENTER_HOME; else, "
                              "when run from a source clone, the clone's parent folder; else "
@@ -607,8 +611,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             pass
     try:
         return args.func(args)
+    except KeyboardInterrupt:
+        return _fail("interrupted", code=130)
     except SystemExit:
         raise
-    except Exception as e:
-        return _fail(str(e))
+    except Exception as e:  # noqa: BLE001 - one line on stderr, never a traceback unless asked
+        if args.debug or os.environ.get("PLUMB_DEBUG") == "1":
+            traceback.print_exc()
+        return _fail(str(e) or e.__class__.__name__, code=3)
 
