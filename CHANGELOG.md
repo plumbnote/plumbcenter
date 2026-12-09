@@ -6,7 +6,7 @@ are when each version was prepared on `main`.
 ## 1.2.0 - unreleased
 
 ### Upgrade notes (breaking)
-- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"). Every failed command (`install` of an installed app, `uninstall` refused or cancelled, `run` of an app that is not installed or whose action failed, `update --all` when any app fails, `providers set-key` or `set-default` errors, any other error) now exits `2` (was `1`). `1` is no longer used.
+- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"): `1` when a safety check refuses (uninstall, update, run of a foreign checkout, a declined prompt) or `providers health` finds a provider down, `2` for usage and input errors (unknown or not-installed app, bad flags or config), `3` for runtime errors (network, git, missing tool, credential store, internal), `130` on Ctrl+C. `run` passes the app's own exit code through. Before, every failure exited `1`. `--debug` / `PLUMB_DEBUG=1` prints the traceback of an unexpected error.
 
 ### Added
 

@@ -15,12 +15,17 @@ from .registry import AppSpec, LEGACY_REPOS, get_app
 
 class InstallError(Exception):
     """Raised when installation cannot proceed."""
-    pass
+
+    def __init__(self, message: str = "", exit_code: int = 3) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code   # README "Exit codes": 1 refused by a safety check, 2 bad input, 3 runtime
 
 
 class UnknownAppError(InstallError):
     """Raised when app id is not in the registry."""
-    pass
+
+    def __init__(self, message: str = "") -> None:
+        super().__init__(message, exit_code=2)
 
 
 # Hook for tests to override clone URL
@@ -166,12 +171,12 @@ def install(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None)
     # The checkout may live under an alias dir_name, e.g. "plumcheck" for plumbcheck.
     target_dir = find_checkout(app, root)
     if target_dir is not None:
-        raise InstallError("already installed")
+        raise InstallError("already installed", exit_code=2)
 
     # Clone target must stay inside root (reject path escapes).
     candidate = root / app.dir_names[0]
     if not _is_inside_root(candidate, root):
-        raise InstallError("target path escapes root")
+        raise InstallError("target path escapes root", exit_code=2)
 
     # Ensure root exists.
     root.mkdir(parents=True, exist_ok=True)
@@ -180,7 +185,8 @@ def install(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None)
     primary = root / app.dir_names[0]
     if primary.exists() and not (primary / ".git").exists():
         raise InstallError(
-            f"{app_id}: target folder {app.dir_names[0]} already exists and is not a git checkout"
+            f"{app_id}: target folder {app.dir_names[0]} already exists and is not a git checkout",
+            exit_code=2,
         )
 
     # Clone the repo into the first available alias dir name.
@@ -201,7 +207,7 @@ def install(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None)
         sha = _tag_commit(installed_dir, tag)
         if not sha:
             _rmtree(installed_dir)
-            raise InstallError(f"{app_id}: release tag {tag} is not in {url}. Nothing was installed.")
+            raise InstallError(f"{app_id}: release tag {tag} is not in {url}. Nothing was installed.", exit_code=2)
         # Fresh clone, nothing local to lose: move the branch back to the release commit.
         reset = _try_git(installed_dir, ["reset", "--hard", "-q", sha])
         if reset.returncode != 0:
@@ -232,35 +238,37 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
     # The checkout may live under an alias dir_name; refuse if none found.
     target_dir = find_checkout(app, root)
     if target_dir is None:
-        raise InstallError("not installed")
+        raise InstallError("not installed", exit_code=2)
 
     # Reject path escapes.
     if not _is_inside_root(target_dir, root):
-        raise InstallError("target path escapes root")
+        raise InstallError("target path escapes root", exit_code=2)
 
     # Only pull code the hub will later run from the official repository.
     problem = origin_problem(app, target_dir)
     if problem:
         raise InstallError(f"{problem}. The hub only updates official checkouts; "
-                           "update this one with git yourself.")
+                           "update this one with git yourself.", exit_code=1)
 
     # Check for dirty work tree: update refuses.
     if _try_git(target_dir, ["status", "--porcelain"]).stdout.strip():
         raise InstallError(
             f"{app_id}: working tree has uncommitted changes. "
-            f"Commit, stash or discard them in {target_dir}, then update again."
+            f"Commit, stash or discard them in {target_dir}, then update again.",
+            exit_code=1,
         )
 
     # `git pull` follows branch.<name>.remote, which may be a remote we never checked: pin to origin.
     branch = _try_git(target_dir, ["symbolic-ref", "--short", "-q", "HEAD"]).stdout.strip()
     if not branch:
         raise InstallError(f"{app_id}: {target_dir} is not on a branch (detached HEAD). "
-                           "Check out a branch, then update again.")
+                           "Check out a branch, then update again.", exit_code=1)
     upstream_remote = _try_git(target_dir, ["config", "--get", f"branch.{branch}.remote"]).stdout.strip()
     if upstream_remote not in ("", "origin"):
         raise InstallError(
             f"{app_id}: branch {branch} tracks the remote '{upstream_remote}', not origin. "
-            "The hub only updates from the official origin; update this checkout with git yourself."
+            "The hub only updates from the official origin; update this checkout with git yourself.",
+            exit_code=1,
         )
     # A pre-rename origin (github.com/stepan4002/<app>) only works through GitHub's redirect, and
     # that account name is no longer registered: whoever claims it would serve the next fetch.
@@ -277,7 +285,7 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
         if tag:
             ref = _tag_commit(target_dir, tag)
             if not ref:
-                raise InstallError(f"{app_id}: release tag {tag} is not in {app.clone_url}")
+                raise InstallError(f"{app_id}: release tag {tag} is not in {app.clone_url}", exit_code=2)
         pull_result = _run_git(target_dir, ["merge", "--ff-only", ref], timeout=120)
     except subprocess.TimeoutExpired:
         raise InstallError(f"git operations timed out for {app_id}")
@@ -286,7 +294,7 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
 
     if pull_result.returncode != 0:
         if "fast-forward" in pull_result.stderr.lower() or "not possible" in pull_result.stderr.lower():
-            raise InstallError(f"{app_id}: pull is not a fast-forward")
+            raise InstallError(f"{app_id}: pull is not a fast-forward", exit_code=1)
         raise InstallError(f"git pull failed: {pull_result.stderr.strip()}")
 
     out = (pull_result.stdout or pull_result.stderr or "").strip()
@@ -321,38 +329,41 @@ def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False,
     root = Path(root) if root is not None else hub_root()
     target_dir = find_checkout(app, root)
     if target_dir is None:
-        raise InstallError("not installed")
+        raise InstallError("not installed", exit_code=2)
     if not _is_inside_root(target_dir, root):
-        raise InstallError("target path escapes root")
+        raise InstallError("target path escapes root", exit_code=2)
 
     from . import runner  # late: runner imports discovery, keep installer import-light
     if runner.status(app.id):
-        raise InstallError(f"{app.id} is running; stop it first")
+        raise InstallError(f"{app.id} is running; stop it first", exit_code=1)
 
     if not foreign and not (target_dir / ".git" / _MARKER).is_file():
         raise InstallError(
             f"{app.id}: {target_dir} was not installed by PlumbCenter (it may be your own checkout). "
             "Nothing was deleted. Delete it yourself, or run "
-            f"`plumbcenter uninstall {app.id} --foreign` if you are sure."
+            f"`plumbcenter uninstall {app.id} --foreign` if you are sure.",
+            exit_code=1,
         )
     trash = target_dir.with_name(target_dir.name + ".removing")
     if trash.exists():   # never delete a folder we have not inspected
         raise InstallError(
             f"{app.id}: {trash} is left over from an interrupted uninstall. Nothing was deleted. "
-            "Check that folder and delete it yourself, then uninstall again."
+            "Check that folder and delete it yourself, then uninstall again.",
+            exit_code=1,
         )
     if delete_ignored and confirmed_ignored is not None:
         unseen = sorted(set(_ignored_user_files(target_dir)) - set(confirmed_ignored))
         if unseen:
             raise InstallError(f"{app.id}: new files appeared since you confirmed: {', '.join(unseen[:10])}. "
-                               "Nothing was deleted. Uninstall again to review them.")
+                               "Nothing was deleted. Uninstall again to review them.", exit_code=1)
     if not delete_ignored:
         ignored = _ignored_user_files(target_dir)
         if ignored:
             shown = ", ".join(ignored[:10]) + (f" and {len(ignored) - 10} more" if len(ignored) > 10 else "")
             raise InstallError(
                 f"{app.id}: {target_dir} holds files git does not track: {shown}. Uninstalling would "
-                "delete them. Back them up, or uninstall with --delete-ignored."
+                "delete them. Back them up, or uninstall with --delete-ignored.",
+                exit_code=1,
             )
     if not force:
         status = _try_git(target_dir, ["status", "--porcelain"])
@@ -368,12 +379,14 @@ def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False,
         if status.stdout.strip():
             raise InstallError(
                 f"{app.id}: {target_dir} has uncommitted changes; uninstalling would delete them. "
-                "Commit or back them up, or uninstall with force."
+                "Commit or back them up, or uninstall with force.",
+                exit_code=1,
             )
         if unpushed.stdout.strip():   # commits or stashes that no remote has
             raise InstallError(
                 f"{app.id}: {target_dir} has commits or stashes that were never pushed; uninstalling "
-                "would delete them. Push them, or uninstall with force."
+                "would delete them. Push them, or uninstall with force.",
+                exit_code=1,
             )
     # Rename first: it fails up front when a file is locked, instead of deleting half a checkout.
     try:
