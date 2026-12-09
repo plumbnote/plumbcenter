@@ -593,6 +593,11 @@ def health(app_id, root=None) -> dict:
 
     warnings = []
     errors = []
+    try:   # the card must not say "Healthy" for a folder Launch will refuse to run
+        if installer.origin_problem(app, checkout):
+            errors.append("not a checkout of the official repository")
+    except installer.InstallError as exc:
+        errors.append(str(exc))
     status_text = _run_git_status(checkout)
     if status_text is None:
         warnings.append("git status unavailable")
@@ -607,9 +612,9 @@ def health(app_id, root=None) -> dict:
     for req in seen:
         if req == "python":
             try:
-                _base_python()   # the packaged exe has no Python of its own
-            except RunnerError:
-                errors.append("missing executable: python")
+                _check_python_version(_app_python(checkout), checkout)   # the packaged exe has no Python of its own
+            except RunnerError as exc:
+                errors.append("missing executable: python" if "not found" in str(exc) else str(exc))
         elif shutil.which(req) is None:
             errors.append(f"missing executable: {req}")
 
