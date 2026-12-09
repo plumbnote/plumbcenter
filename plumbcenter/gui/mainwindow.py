@@ -280,7 +280,9 @@ class MainWindow(QMainWindow):
         self.settings.sync()
         if write_shared:
             if not shared_settings.save_theme(normalized):
-                self.toast.warning("Could not write settings.json; other apps will not follow the theme.")
+                self.toast.warning(f"Could not update {shared_settings.settings_path()} (unreadable, not valid "
+                                   "JSON, or not writable). It was left as it is; other apps will not follow "
+                                   "the theme until you fix or delete it.")
             self._shared_mtime = shared_settings.mtime()
         self.apply_theme(normalized)
         self.settings_page.sync_theme(normalized)

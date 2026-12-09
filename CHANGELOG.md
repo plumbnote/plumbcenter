@@ -28,6 +28,7 @@ are when each version was prepared on `main`.
 
 - Run, Launch and Set up only run checkouts whose `origin` is the official repository. Before, any folder with an app's name under the apps folder (for a source clone: its parent folder) was executed.
 - An app card is no longer "Healthy" when Launch would refuse it: a checkout whose `origin` is not official, or a Python older than the app's `requires-python`, is an error on the card.
+- The shared `settings.json` is never overwritten when it cannot be read or parsed: changing the theme left every other app's keys wiped. The file is left as it is and the hub shows a warning; a valid file is merged key by key and replaced atomically, as before.
 - A Windows DPAPI key file left as `secrets/<id>.dpapi` is renamed to `secrets/<id>.bin` when read, and removed when a new key is saved, so no sibling app can read a rotated key from it.
 - Credentials in a checkout's origin URL are removed before comparison and from every error message; the diagnostics redactor also scrubs `scheme://user:pass@`.
 - Install and update go to the app's latest GitHub release tag (default branch only when there is no release; `--tag` / `--main` on the CLI) and report the commit. "Update to vX" no longer pulls whatever is on `main`. A checkout past its release shows "Not a release", not "Up to date".
