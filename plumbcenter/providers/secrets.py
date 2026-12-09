@@ -108,7 +108,8 @@ class DpapiFileBackend:
     """Per-user DPAPI file fallback (Windows CryptProtectData, current user only).
 
     Blobs live in ``PLUMBNOTE_HOME/secrets/<name>.bin`` (the name PlumbDoctor and PlumbStudio
-    read). ``<name>.dpapi`` files written before 1.2.0 are still read and deleted.
+    read). A ``<name>.dpapi`` file written before 1.2.0 is renamed to ``<name>.bin`` when read,
+    and removed when a new value is saved.
     CryptProtectData is called without CRYPTPROTECT_LOCAL_MACHINE, so only the current
     Windows user can decrypt.
     """
@@ -123,8 +124,13 @@ class DpapiFileBackend:
         return self.directory / f"{_safe_filename(name)}{suffix}"
 
     def get(self, name: str) -> Optional[str]:
-        path = next((p for p in (self._path(name), self._path(name, ".dpapi")) if p.is_file()), None)
-        if path is None:
+        path, old = self._path(name), self._path(name, ".dpapi")
+        if not path.is_file() and old.is_file():
+            try:   # same blob, new name; one atomic rename, so readers of .bin see it too
+                os.replace(old, path)
+            except OSError:
+                path = old
+        if not path.is_file():
             return None
         blob = path.read_bytes()
         return _dpapi_unprotect(blob).decode("utf-8")
@@ -136,6 +142,10 @@ class DpapiFileBackend:
         tmp = path.with_suffix(".bin.tmp")
         tmp.write_bytes(blob)
         os.replace(tmp, path)
+        try:   # a rotated key must not survive in a pre-1.2.0 file (PlumbStudio reads .dpapi first)
+            self._path(name, ".dpapi").unlink()
+        except FileNotFoundError:
+            pass
 
     def delete(self, name: str) -> None:
         for path in (self._path(name), self._path(name, ".dpapi")):
