@@ -28,6 +28,10 @@ $dist = Join-Path $Root "dist\PlumbCenter"
 $exe = Join-Path $dist "PlumbCenter.exe"
 if (-not (Test-Path -LiteralPath $exe)) { throw "Build did not produce $exe" }
 
+# Licence notices for the bundled packages (PySide6/Qt are LGPLv3) and PlumbCenter's MIT licence.
+& python (Join-Path $Root "packaging\collect_licenses.py") (Join-Path $dist "licenses")
+if ($LASTEXITCODE -ne 0) { throw "Could not collect licence files" }
+
 if (-not $SkipSmoke) { & (Join-Path $Root "packaging\smoke_exe.ps1") -Exe $exe -Version $Version }
 
 $zip = Join-Path $Root "dist\PlumbCenter-$Version-win64.zip"

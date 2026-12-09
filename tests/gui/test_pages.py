@@ -74,7 +74,7 @@ def test_uninstall_asks_first_and_cancel_keeps_the_checkout(qapp, isolated_setti
 
 def test_uninstall_lists_ignored_files_and_asks_a_second_time(qapp, isolated_settings, temp_workspace,
                                                               provider_store, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
+    from PySide6.QtWidgets import QMessageBox, QPlainTextEdit
     from plumbcenter import installer
 
     isolated_settings.setValue("workspace/root", str(temp_workspace))
@@ -85,7 +85,12 @@ def test_uninstall_lists_ignored_files_and_asks_a_second_time(qapp, isolated_set
         asked, deleted = [], []
         monkeypatch.setattr(installer, "ignored_user_files", lambda app_id, root=None: [".env", "data/"])
         monkeypatch.setattr(installer, "uninstall", lambda *a, **k: deleted.append(k))
-        monkeypatch.setattr(QMessageBox, "exec", lambda self: asked.append(self.informativeText()) or 0)
+        def _exec(self):
+            listing = self.findChild(QPlainTextEdit)   # the second dialog lists files in a text area
+            asked.append(listing.toPlainText() if listing else self.informativeText())
+            return 0
+
+        monkeypatch.setattr(QMessageBox, "exec", _exec)
         # Confirm the first dialog, dismiss the second.
         monkeypatch.setattr(QMessageBox, "clickedButton", lambda self: next(
             (b for b in self.buttons() if b.text() == "Uninstall"), None))
@@ -195,3 +200,15 @@ def test_diagnostics_page_populates_and_copies_report(
         assert qapp.clipboard().text() == report
     finally:
         win.close()
+
+
+def test_uninstall_dialog_lists_every_file_it_will_delete(qapp):
+    from PySide6.QtWidgets import QPlainTextEdit, QWidget
+
+    from plumbcenter.gui.pages.apps import _ignored_files_box
+
+    ignored = [f"data/file{i}.db" for i in range(40)]
+    parent = QWidget()  # keep the parent alive, or Qt deletes the box
+    box, _btn = _ignored_files_box(parent, "PlumbDoctor", ignored)
+    shown = box.findChild(QPlainTextEdit).toPlainText().splitlines()
+    assert shown == ignored  # files 16+ are not deleted unseen

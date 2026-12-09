@@ -22,7 +22,7 @@ if (-not $Ref) { $Ref = 'main' }
 $AssetUrl = if ($env:PLUMBCENTER_ARCHIVE_URL) {
     $env:PLUMBCENTER_ARCHIVE_URL
 } else {
-    "https://github.com/$Repo/archive/refs/heads/$Ref.tar.gz"
+    "https://github.com/$Repo/archive/$Ref.tar.gz"
 }
 
 function Invoke-InstallStep {

@@ -39,12 +39,27 @@ def load_theme(home=None) -> Optional[str]:
 
 
 def save_theme(theme: str, home=None) -> bool:
-    """Atomically write the theme, keeping every other key. Returns False on failure (never raises)."""
+    """Atomically write the theme, keeping every other key. Returns False on failure (never raises).
+
+    A file that exists but cannot be read or is not a JSON object is left untouched (False): it may
+    hold other apps' settings that a rewrite would wipe.
+    """
     theme = str(theme).strip().lower()
     if theme not in THEMES:
         raise ValueError(f"theme must be one of {THEMES}")
     path = settings_path(home)
-    data = read_settings(home)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = ""
+    except (OSError, ValueError):
+        return False
+    try:
+        data = json.loads(text) if text.strip() else {}
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
     data["version"] = 1
     data["theme"] = theme
     tmp = path.with_name(path.name + ".tmp")

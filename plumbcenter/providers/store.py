@@ -1,8 +1,9 @@
 """Shared provider configuration at ``~/.plumbnote/providers.json``.
 
 Override the directory with ``PLUMBNOTE_HOME`` or ``ProviderStore(home=...)``.
-The API key is stored only in the secret backend. JSON keeps ``"secret": "keyring"``
-as a marker and never the key itself.
+The API key is stored only in the secret backend, under the bare provider id. JSON keeps
+``"secret": "keyring"`` or ``"dpapi"`` (the backend actually used) as a marker and never
+the key itself.
 """
 
 from __future__ import annotations
@@ -53,6 +54,12 @@ def plumbnote_home(override=None) -> Path:
 
 
 def _secret_name(provider_id: str) -> str:
+    """Contract name (docs/PROVIDERS-CONTRACT.md): the bare provider id."""
+    return provider_id
+
+
+def _legacy_secret_name(provider_id: str) -> str:
+    """Name PlumbCenter used before 1.2.0; migrated on first read."""
     return f"provider.{provider_id}"
 
 
@@ -147,7 +154,11 @@ class ProviderStore:
                     self.secrets.set(_secret_name(spec.id), key_text)
                 except Exception as exc:
                     raise ProviderError(_redact(str(exc), key_text)) from None
-                entry["secret"] = "keyring"
+                try:   # a rotated key must not survive under the legacy name
+                    self.secrets.delete(_legacy_secret_name(spec.id))
+                except Exception:  # noqa: BLE001 - best effort; the new key is already saved
+                    pass
+                entry["secret"] = getattr(self.secrets, "kind", "keyring")
 
         clean = self._public_entry(entry)
         self._refuse_secret(clean, key_text)
@@ -158,7 +169,7 @@ class ProviderStore:
     def clear_key(self, id) -> None:
         spec = self._require(id)
         try:
-            self.secrets.delete(_secret_name(spec.id))
+            self._delete_secret(spec.id)
         except Exception as exc:
             raise ProviderError("could not clear the stored key") from exc
         data = self._load()
@@ -173,7 +184,7 @@ class ProviderStore:
         if not spec.needs_key:
             return None
         try:
-            value = self.secrets.get(_secret_name(spec.id))
+            value = self._read_secret(spec.id)
         except Exception as exc:
             raise ProviderError("could not read the stored key") from exc
         if value is None or value == "":
@@ -183,7 +194,7 @@ class ProviderStore:
     def remove(self, id) -> None:
         spec = self._require(id)
         try:
-            self.secrets.delete(_secret_name(spec.id))
+            self._delete_secret(spec.id)
         except Exception:
             raise ProviderError("could not delete the stored key") from None
         data = self._load()
@@ -223,9 +234,29 @@ class ProviderStore:
         if not spec.needs_key:
             return False
         try:
-            return bool(self.secrets.get(_secret_name(spec.id)))
+            return bool(self._read_secret(spec.id))
         except Exception:
             return False
+
+    def _read_secret(self, provider_id: str) -> Optional[str]:
+        """The key under the contract name; a key saved under the legacy name is moved there."""
+        value = self.secrets.get(_secret_name(provider_id))
+        if value:
+            return value
+        legacy = self.secrets.get(_legacy_secret_name(provider_id))
+        if not legacy:
+            return value
+        try:
+            self.secrets.set(_secret_name(provider_id), legacy)
+            if self.secrets.get(_secret_name(provider_id)) == legacy:   # only drop a copy we kept
+                self.secrets.delete(_legacy_secret_name(provider_id))
+        except Exception:  # noqa: BLE001 - migration is best effort; the legacy key still works here
+            pass
+        return legacy
+
+    def _delete_secret(self, provider_id: str) -> None:
+        self.secrets.delete(_secret_name(provider_id))
+        self.secrets.delete(_legacy_secret_name(provider_id))
 
     @staticmethod
     def _public_entry(entry: dict) -> dict:
@@ -234,8 +265,8 @@ class ProviderStore:
             "base_url": entry.get("base_url") or "",
             "default_model": entry.get("default_model") or "",
         }
-        if entry.get("secret") == "keyring":
-            clean["secret"] = "keyring"
+        if entry.get("secret") in ("keyring", "dpapi"):
+            clean["secret"] = entry["secret"]
         return clean
 
     @staticmethod

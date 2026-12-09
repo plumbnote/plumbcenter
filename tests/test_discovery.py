@@ -21,7 +21,7 @@ from plumbcenter.registry import AppSpec
 def _init_bare_remote(tmpdir: Path, name: str) -> Path:
     """Create a bare git repo with one commit."""
     bare = tmpdir / f"{name}.git"
-    subprocess.run(["git", "init", "--bare", str(bare)], capture_output=True, check=True)
+    subprocess.run(["git", "init", "-b", "master", "--bare", str(bare)], capture_output=True, check=True)
     # Create a temporary worktree, commit, push to bare
     work = tmpdir / f"{name}-work"
     work.mkdir()
@@ -34,11 +34,11 @@ def _init_bare_remote(tmpdir: Path, name: str) -> Path:
     subprocess.run(["git", "config", "user.name", "Test"], cwd=work, capture_output=True)
     readme = work / "README.md"
     readme.write_text("# Test Repo\n")
-    subprocess.run(["git", "init"], cwd=work, capture_output=True, check=True)
+    subprocess.run(["git", "init", "-b", "master"], cwd=work, capture_output=True, check=True)
     subprocess.run(["git", "add", "README.md"], cwd=work, capture_output=True, check=True)
     subprocess.run(["git", "commit", "-m", "initial"], cwd=work, capture_output=True, check=True)
     subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=work, capture_output=True, check=True)
-    # Use master branch name (Windows default)
+    # Branch is pinned by init -b so a global init.defaultBranch does not matter
     subprocess.run(["git", "push", "-u", "origin", "master"], cwd=work, capture_output=True, check=True)
     return bare
 

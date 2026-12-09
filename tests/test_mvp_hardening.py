@@ -9,7 +9,7 @@ import pytest
 from plumbcenter import cli, discovery, installer, runner
 from plumbcenter.installer import InstallError
 from plumbcenter.registry import REGISTRY
-from tests.test_installer import _init_bare_remote
+from tests.test_installer import _init_bare_remote, make_checkout
 
 
 @pytest.fixture
@@ -59,6 +59,13 @@ def test_update_accepts_the_pre_rename_origin():
     assert installer._is_official_origin(app, "git@github.com:plumbnote/plumbdoctor.git")
     assert not installer._is_official_origin(app, "https://github.com/evil/plumbdoctor.git")
     assert not installer._is_official_origin(app, "https://github.com/plumbnote/plumbdoctor.evil.example/x")
+    assert installer._is_official_origin(app, "ssh://git@github.com/plumbnote/plumbdoctor.git")
+    assert installer._is_official_origin(app, "ssh://github.com/plumbnote/plumbdoctor")
+    for bad in ("ssh://git@github.com.evil.example/plumbnote/plumbdoctor.git",
+                "ssh://git@evilgithub.com/plumbnote/plumbdoctor.git",
+                "ssh://git@github.com/evil/plumbdoctor.git",
+                "ssh://git@github.com@evil.example/plumbnote/plumbdoctor.git"):
+        assert not installer._is_official_origin(app, bad), bad
 
 
 def test_uninstall_removes_a_clean_checkout(local_remote):
@@ -96,7 +103,7 @@ def test_uninstall_refuses_a_running_app(local_remote, monkeypatch):
 
 def test_cli_uninstall_needs_confirmation(local_remote, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda _prompt: "n")
-    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor"]) == 1
+    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor"]) == 2
     assert (local_remote / "plumbdoctor").exists()
     assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes"]) == 0
     assert not (local_remote / "plumbdoctor").exists()
@@ -119,7 +126,7 @@ def test_set_key_reads_stdin_and_keeps_the_key_out_of_files_and_output(tmp_path,
     assert cli.main(["providers", "set-key", "openai"]) == 0
     out = capsys.readouterr()
     assert "sk-test" not in out.out + out.err
-    assert backend.get("provider.openai") == "sk-test-0123456789abcdef"
+    assert backend.get("openai") == "sk-test-0123456789abcdef"
     assert "sk-test" not in (tmp_path / "providers.json").read_text()
 
     # ...and out of the diagnostics export.
@@ -144,7 +151,7 @@ def test_actions_use_the_apps_own_venv_and_src_layout(tmp_path):
 def test_a_launch_that_dies_at_once_reports_its_output(tmp_path, monkeypatch):
     from plumbcenter.registry import Action, AppSpec
 
-    (tmp_path / "hub" / "fakeapp" / ".git").mkdir(parents=True)
+    make_checkout(tmp_path / "hub" / "fakeapp", "fakeapp")
     app = AppSpec("fakeapp", "Fake", "t", "released", ("fakeapp",), actions=(
         Action("app", "Launch", "serve", ("{python}", "-c", "import no_such_module_xyz")),))
     monkeypatch.setattr(runner, "get_app", lambda _id: app)
@@ -185,13 +192,14 @@ def test_uninstall_deletes_nothing_when_the_folder_is_locked(local_remote, monke
 def test_set_up_picks_the_install_command_for_the_project_type(tmp_path, monkeypatch, marker, extras, expected):
     from plumbcenter.registry import AppSpec
 
-    checkout = tmp_path / "hub" / "fakeapp"
-    (checkout / ".git").mkdir(parents=True)
+    checkout = make_checkout(tmp_path / "hub" / "fakeapp", "fakeapp")
     (checkout / marker).write_text("")
     monkeypatch.setattr(runner, "get_app", lambda _id: AppSpec("fakeapp", "Fake", "t", "released", ("fakeapp",), extras=extras))
     monkeypatch.setattr(runner.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
-    monkeypatch.setattr(runner.subprocess, "run", lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    real_run = subprocess.run   # git (the origin check) still runs for real
+    monkeypatch.setattr(runner.subprocess, "run", lambda argv, **kw: real_run(argv, **kw) if argv[0] == "git"
+                        else calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
     res = runner.setup_venv("fakeapp", root=tmp_path / "hub")
     assert res["installed_requirements"] is True
     assert calls[-1][1:] == expected
@@ -209,7 +217,7 @@ def test_set_key_fails_loudly_when_the_backend_forgets_the_key(tmp_path, monkeyp
     monkeypatch.setattr(store, "default_backend", Forgetful)
     monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
     monkeypatch.setattr(sys, "stdin", io.StringIO("sk-test-0123456789abcdef\n"))
-    assert cli.main(["providers", "set-key", "openai"]) == 1
+    assert cli.main(["providers", "set-key", "openai"]) == 2
     err = capsys.readouterr().err
     assert "did not keep the key" in err and "sk-test" not in err
 
@@ -281,7 +289,7 @@ def test_uninstall_refuses_ignored_user_files_and_names_them(local_remote):
 
 def test_cli_uninstall_delete_ignored_flag(local_remote, capsys):
     _add_ignored_user_data(local_remote / "plumbdoctor")
-    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes"]) == 1
+    assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes"]) == 2
     assert ".env" in capsys.readouterr().err
     assert cli.main(["--root", str(local_remote), "uninstall", "plumbdoctor", "--yes", "--delete-ignored"]) == 0
 

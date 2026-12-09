@@ -76,7 +76,7 @@ def _status(app_id, name, installed, current, latest, state, available=False):
     return updater.UpdateStatus(app_id, name, installed, current, latest, rel.url if rel else None, available, state, state, rel)
 
 
-def test_updates_page_check_and_one_click_update(qapp, isolated_settings, temp_workspace, provider_store):
+def test_updates_page_check_and_one_click_update(qapp, isolated_settings, temp_workspace, provider_store, monkeypatch):
     applied = []
     sweep = [
         _status("plumbcenter", "PlumbCenter", True, "1.0.0", "1.1.0", "update", True),
@@ -94,13 +94,20 @@ def test_updates_page_check_and_one_click_update(qapp, isolated_settings, temp_w
         assert page.summary_badge.text() == "1 update available"
 
         hub = page._rows["plumbcenter"]
-        assert hub.action_btn.text() == "Download" and hub.action_btn.isEnabled()
+        assert hub.action_btn.text() == "Download"
+        assert hub.action_btn.isEnabled() == updater.hub_download_supported()   # Windows build only
         assert not page._rows["plumbdoctor"].action_btn.isEnabled()          # already current
         assert page._rows["plumbgate"].action_btn.text() == "Install"
         assert page._rows["plumbgate"].action_btn.isEnabled()                # missing app can be installed
         assert not page._rows["plumbscout"].notes_btn.isEnabled()            # no release url
         assert page._rows["plumbscout"].badge.text() == "Check failed"
 
+        # Installing downloads third-party code: it asks first, and Cancel does nothing.
+        from plumbcenter.gui.pages import apps as apps_page
+        answers, asked = [False, True], []
+        monkeypatch.setattr(apps_page, "confirm_runs_code", lambda *a: asked.append(a[3]) or answers.pop(0))
+        page._rows["plumbgate"].action_btn.click()
+        assert applied == [] and "github.com/plumbnote/plumbgate" in asked[0]
         page._rows["plumbgate"].action_btn.click()
         assert _pump(qapp, lambda: applied == ["plumbgate"])
     finally:

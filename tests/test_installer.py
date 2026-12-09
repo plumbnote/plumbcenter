@@ -18,27 +18,33 @@ from plumbcenter.registry import AppSpec
 
 
 def _init_bare_remote(tmpdir: Path, name: str) -> Path:
-    """Create a bare git repo with one commit."""
+    """Create a bare git repo with one commit on "master", whatever init.defaultBranch says."""
     bare = tmpdir / f"{name}.git"
-    subprocess.run(["git", "init", "--bare", str(bare)], capture_output=True, check=True)
-    # Create a temporary worktree, commit, push to bare
+    _git(None, "init", "-q", "--bare", "-b", "master", str(bare))
     work = tmpdir / f"{name}-work"
     work.mkdir()
-    env = os.environ.copy()
-    env["GIT_AUTHOR_NAME"] = "Test"
-    env["GIT_AUTHOR_EMAIL"] = "test@test.test"
-    env["GIT_COMMITTER_NAME"] = "Test"
-    env["GIT_COMMITTER_EMAIL"] = "test@test.test"
-    subprocess.run(["git", "config", "user.email", "test@test.test"], cwd=work, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Test"], cwd=work, capture_output=True)
-    readme = work / "README.md"
-    readme.write_text("# Test Repo\n")
-    subprocess.run(["git", "init"], cwd=work, capture_output=True, check=True)
-    subprocess.run(["git", "add", "README.md"], cwd=work, capture_output=True, check=True)
-    subprocess.run(["git", "commit", "-m", "initial"], cwd=work, capture_output=True, check=True)
-    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=work, capture_output=True, check=True)
-    subprocess.run(["git", "push", "-u", "origin", "master"], cwd=work, capture_output=True, check=True)
+    _git(work, "init", "-q", "-b", "master")
+    _git(work, "config", "user.email", "test@test.test")   # after init: before it there is no repo
+    _git(work, "config", "user.name", "Test")
+    (work / "README.md").write_text("# Test Repo\n")
+    _git(work, "add", "README.md")
+    _git(work, "commit", "-q", "-m", "initial")
+    _git(work, "remote", "add", "origin", str(bare))
+    _git(work, "push", "-q", "-u", "origin", "master")
     return bare
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True)
+
+
+def make_checkout(path: Path, app_id: str, origin: str = "") -> Path:
+    """A git checkout at ``path`` whose origin is the app's official repo (or ``origin``).
+    No network: the remote is only configured, never contacted."""
+    path.mkdir(parents=True, exist_ok=True)
+    _git(path, "init", "-q")
+    _git(path, "remote", "add", "origin", origin or f"https://github.com/plumbnote/{app_id}.git")
+    return path
 
 
 class TestInstall(unittest.TestCase):
@@ -98,9 +104,17 @@ class TestInstall(unittest.TestCase):
             installer.clone_url_for = original_clone_url_for
 
     def test_install_path_escape_rejected(self):
-        # Tricky to test directly since registry dir_names are fixed;
-        # protection is exercised implicitly.
-        pass
+        import plumbcenter.installer as installer
+        evil = AppSpec("plumbdoctor", "x", "t", "released", ("../escaped",))
+        original = installer.get_app
+        installer.get_app = lambda app_id: evil
+        try:
+            with self.assertRaises(InstallError) as cm:
+                install("plumbdoctor", self.tmpdir / "hub")
+            self.assertIn("escapes root", str(cm.exception))
+            self.assertFalse((self.tmpdir / "escaped").exists())
+        finally:
+            installer.get_app = original
 
     def test_install_refuses_non_git_folder(self):
         """Install must not delete a pre-existing non-git folder (regression for fix 3)."""
@@ -139,17 +153,15 @@ class TestInstall(unittest.TestCase):
     def test_update_detects_alias_checkout(self):
         """update uses find_checkout so alias-dir checkouts are updatable (fix 4)."""
         original_clone_url_for = clone_url_for
-        bare = _init_bare_remote(self.tmpdir, "plumbstudio")
-
-        def mock_clone_url_for(app: AppSpec) -> str:
-            if app.id == "plumbstudio":
-                return str(bare)
-            return original_clone_url_for(app)
+        bare = _init_bare_remote(self.tmpdir, "plumbcheck")
 
         import plumbcenter.installer as installer
-        installer.clone_url_for = mock_clone_url_for
+        installer.clone_url_for = lambda app: str(bare)
         try:
-            pass
+            _git(None, "clone", "-q", str(bare), str(self.tmpdir / "plumcheck"))   # the alias dir name
+            result = update("plumbcheck", self.tmpdir)
+            self.assertEqual(result["action"], "up-to-date")
+            self.assertEqual(Path(result["path"]).name, "plumcheck")
         finally:
             installer.clone_url_for = original_clone_url_for
 

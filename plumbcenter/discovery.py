@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, asdict
 from pathlib import Path
@@ -151,7 +152,6 @@ def _status_for(app: AppSpec, root: Path) -> AppStatus:
         branch = _get_branch(checkout)
         commit = _get_commit(checkout)
         dirty = _is_dirty(checkout)
-        actions = [a.name for a in app.actions]
     else:
         installed = False
         path_str = None
@@ -159,7 +159,6 @@ def _status_for(app: AppSpec, root: Path) -> AppStatus:
         branch = None
         commit = None
         dirty = None
-        actions = [a.name for a in app.actions]
     return AppStatus(
         id=app.id,
         name=app.name,
@@ -173,7 +172,7 @@ def _status_for(app: AppSpec, root: Path) -> AppStatus:
         branch=branch,
         commit=commit,
         dirty=dirty,
-        actions=actions,
+        actions=[a.name for a in app.actions],
     )
 
 
@@ -248,28 +247,30 @@ def github_metadata(app: AppSpec, timeout: float = 5.0, cache_ttl: float = 600) 
                 result["error"] = f"HTTP {resp.status}"
     except Exception as e:
         result["error"] = str(e)
-    
-    try:
-        # Fetch latest release
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{app.repo}/releases/latest",
-            headers={"Accept": "application/vnd.github.v3+json"},
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status == 200:
-                data = json.load(resp)
-                result["latest_release"] = data.get("tag_name")
-            elif "error" not in result or not result["error"]:
-                result["error"] = f"release HTTP {resp.status}"
-    except Exception as e:
-        if "error" not in result or not result["error"]:
+
+    if not result["error"]:   # offline or rate-limited: do not spend a second request
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{app.repo}/releases/latest",
+                headers={"Accept": "application/vnd.github.v3+json"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if resp.status == 200:
+                    result["latest_release"] = json.load(resp).get("tag_name")
+                else:
+                    result["error"] = f"release HTTP {resp.status}"
+        except urllib.error.HTTPError as e:
+            if e.code != 404:   # 404 = no release published, not an error
+                result["error"] = str(e)
+        except Exception as e:
             result["error"] = str(e)
-    
-    # Ensure all keys exist
+
     for key in ("stars", "latest_release", "pushed_at", "description"):
         if key not in result:
             result[key] = None
-    
+    if result["error"]:
+        return result   # never cache a failure: the next call retries once the network is back
+
     # Cache in memory and file
     _github_cache[cache_key] = result
     _github_cache_time[cache_key] = now
@@ -283,8 +284,10 @@ def github_metadata(app: AppSpec, timeout: float = 5.0, cache_ttl: float = 600) 
     return result
 
 
-def _hub_repo(root=None) -> Path:
-    """This PlumbCenter checkout. ``root`` is the workspace the GUI passes."""
+def _hub_repo(root=None) -> Optional[Path]:
+    """This PlumbCenter checkout, or None when the hub is pip/exe-installed (then site-packages
+    may sit inside some unrelated repo, whose git state must not be reported as the hub's).
+    ``root`` is the workspace the GUI passes."""
     here = Path(__file__).resolve().parent.parent
     if (here / ".git").exists():
         return here
@@ -295,23 +298,7 @@ def _hub_repo(root=None) -> Path:
         nested = candidate / "plumbcenter"
         if (nested / ".git").exists():
             return nested
-    return here
-
-
-def _version_tuple(value: str):
-    text = value.strip().lstrip("vV")
-    parts = []
-    for piece in text.split("."):
-        digits = ""
-        for ch in piece:
-            if ch.isdigit():
-                digits += ch
-            else:
-                break
-        if digits == "":
-            return None
-        parts.append(int(digits))
-    return tuple(parts) if parts else None
+    return None
 
 
 def self_status(root=None) -> dict:
@@ -321,6 +308,7 @@ def self_status(root=None) -> dict:
     checked is this package's checkout, not an app under that workspace.
     """
     from . import __version__
+    from .updater import is_newer   # late: updater imports this module
 
     repo = _hub_repo(root)
     latest = None
@@ -345,14 +333,7 @@ def self_status(root=None) -> dict:
         error = str(exc) or exc.__class__.__name__
 
     current = __version__
-    update_available = False
-    if latest and not error:
-        current_v = _version_tuple(current)
-        latest_v = _version_tuple(latest)
-        if current_v is not None and latest_v is not None:
-            update_available = latest_v > current_v
-        else:
-            update_available = latest.lstrip("vV") != current.lstrip("vV")
+    update_available = bool(latest and not error and is_newer(latest, current))
 
     return {
         "current_version": current,
@@ -360,49 +341,9 @@ def self_status(root=None) -> dict:
         "latest_release": latest,
         "update_available": update_available,
         "error": error,
-        "branch": _get_branch(repo),
-        "commit": _get_commit(repo),
-        "dirty": _is_dirty(repo),
-        "path": str(repo),
+        "branch": _get_branch(repo) if repo else None,
+        "commit": _get_commit(repo) if repo else None,
+        "dirty": _is_dirty(repo) if repo else None,
+        "path": str(repo) if repo else None,
     }
 
-
-def remote_state(path: Path, timeout: int = 15) -> dict:
-    """Check remote state: ahead/behind counts."""
-    result = {"ahead": 0, "behind": 0, "error": ""}
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    try:
-        # Fetch first
-        fetch_result = subprocess.run(
-            ["git", "-C", str(path), "fetch"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=env,
-        )
-        if fetch_result.returncode != 0:
-            result["error"] = fetch_result.stderr.strip() or "fetch failed"
-            return result
-        
-        # Get ahead/behind
-        rev_list = subprocess.run(
-            ["git", "-C", str(path), "rev-list", "--left-right", "--count", "HEAD...@{u}"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=env,
-        )
-        if rev_list.returncode == 0:
-            out = rev_list.stdout.strip()
-            if out:
-                parts = out.split()
-                if len(parts) == 2:
-                    result["ahead"] = int(parts[0])
-                    result["behind"] = int(parts[1])
-        else:
-            # No upstream or other error
-            result["error"] = rev_list.stderr.strip() or "no upstream"
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError, ValueError) as e:
-        result["error"] = str(e)
-    return result

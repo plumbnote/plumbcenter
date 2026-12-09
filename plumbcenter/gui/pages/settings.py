@@ -231,15 +231,7 @@ class SettingsPage(QWidget):
         root_path = self._workspace_root
 
         def _work() -> dict:
-            fn = getattr(discovery, "self_status", None)
-            if callable(fn):
-                return fn(root_path)
-            return {
-                "current_version": __version__,
-                "latest_release": None,
-                "update_available": False,
-                "error": "self_status check not available yet",
-            }
+            return discovery.self_status(root_path)
 
         def _on_ok(res: Any) -> None:
             if not isinstance(res, dict):
@@ -255,10 +247,12 @@ class SettingsPage(QWidget):
                 self.update_badge.set_badge(f"Update {latest}", "warning")
                 self.update_status_label.setText(f"Current: v{current} · Latest release: {latest}")
                 self._toast.info(f"PlumbCenter {latest} is available.")
-            else:
+            elif latest:
                 self.update_badge.set_badge("Up to date", "success")
-                extra = f" · Latest release: {latest}" if latest else ""
-                self.update_status_label.setText(f"Current: v{current}{extra}")
+                self.update_status_label.setText(f"Current: v{current} · Latest release: {latest}")
+            else:
+                self.update_badge.set_badge("No release yet", "neutral")
+                self.update_status_label.setText(f"Current: v{current} · No GitHub release has been published yet")
 
         def _on_err(msg: str) -> None:
             self.update_badge.set_badge("Check failed", "danger")
