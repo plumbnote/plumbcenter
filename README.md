@@ -1,27 +1,12 @@
 # PlumbCenter
 
-One window (and one CLI) for the Plumbnote open-source apps: see what exists, install it,
-launch it, update it, remove it, and enter your AI provider keys once for all of them.
-For anyone trying PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio or PlumbBridge.
+One window and one CLI to install, launch, update and remove the Plumbnote open-source apps
+(PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio, PlumbBridge), with your
+AI provider keys entered once for all of them.
 
-## Try it in two minutes
+## Install
 
-Needs Python 3.11+ (the hub runs on 3.9, PlumbDoctor needs 3.11) and git. No account and no API key.
-
-```sh
-pip install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
-plumbcenter list                      # the catalogue: nothing installed yet
-plumbcenter install plumbdoctor       # clone its latest release tag into ~/.plumbnote/apps
-plumbcenter status                    # each app's state and the command to run next
-plumbcenter run plumbdoctor demo      # the app's bundled demo, output in your terminal
-plumbcenter start plumbdoctor         # launch the app window; `plumbcenter ps` / `stop plumbdoctor`
-plumbcenter uninstall plumbdoctor     # asks first; refuses if the folder holds anything of yours
-plumbcenter gui                       # the same, with buttons
-```
-
-## Install (one line)
-
-**Windows PowerShell**
+**Windows (PowerShell)**
 
 ```powershell
 irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
@@ -33,19 +18,47 @@ irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | i
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh | sh
 ```
 
-The installer prefers `pipx`, then `uv`, then a private virtualenv. It never needs sudo or admin
-rights, does not edit your shell profile, and does not run a downloaded binary. Then launch with:
+**Any OS, with pipx**
 
 ```sh
-plumbcenter gui
+pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
 ```
 
-The installers install PlumbCenter's `main` branch: PlumbCenter itself has no tagged release
-yet. Pin another branch or a tag with `PLUMBCENTER_REF` (shell) or `-Ref` (PowerShell).
+Needs Python 3.9+ and git. The installers use `pipx`, then `uv`, then a private virtualenv; they
+never need sudo or admin rights and do not edit your shell profile. They install the `main`
+branch: PlumbCenter has no tagged release yet (pin one later with `PLUMBCENTER_REF` or `-Ref`).
 
-Prefer to manage it yourself? `pipx install
-"plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"` (or
-`pip install -e ".[dev]"` for development). There is no Windows `.exe` download yet: it will be
+## First run
+
+```sh
+plumbcenter status
+```
+
+No account, key, config or network. In under a second it lists every Plumb app, whether it is
+installed, and the one command to run next for each:
+
+```text
+app          state          next
+-----------  -------------  -------------------------------
+plumbcheck   not-installed  plumbcenter install plumbcheck
+plumbcode    not-installed  plumbcenter install plumbcode
+plumbdoctor  not-installed  plumbcenter install plumbdoctor
+...
+nothing installed yet. Try one: plumbcenter install plumbdoctor, then plumbcenter run plumbdoctor demo
+```
+
+## Next steps
+
+```sh
+plumbcenter install plumbdoctor       # clone its latest release into ~/.plumbnote/apps
+plumbcenter run plumbdoctor demo      # its bundled demo, in your terminal (no key needed)
+plumbcenter gui                       # the same, with buttons
+plumbcenter providers set-key openai  # optional: one key for every app (hidden prompt)
+```
+
+PlumbDoctor needs Python 3.11+. `plumbcenter start plumbdoctor` opens its window;
+`plumbcenter uninstall plumbdoctor` asks first and refuses if the folder holds anything of yours.
+For development: `pip install -e ".[dev]"`. There is no Windows `.exe` download yet: it will be
 attached to the first GitHub release.
 
 ![Apps page](docs/screenshots/apps-dark.png)

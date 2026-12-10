@@ -49,7 +49,7 @@ $pipx = Get-Command pipx -ErrorAction SilentlyContinue
 if ($pipx) {
     Write-Host 'Installing PlumbCenter with pipx...'
     Invoke-InstallStep -FilePath $pipx.Source -Arguments @('install', '--force', $Spec)
-    Write-Host 'Done. Run: plumbcenter gui'
+    Write-Host 'Done. First run: plumbcenter status'
     return
 }
 
@@ -57,7 +57,7 @@ $uv = Get-Command uv -ErrorAction SilentlyContinue
 if ($uv) {
     Write-Host 'Installing PlumbCenter with uv tool...'
     Invoke-InstallStep -FilePath $uv.Source -Arguments @('tool', 'install', '--force', $Spec)
-    Write-Host 'Done. Run: plumbcenter gui'
+    Write-Host 'Done. First run: plumbcenter status'
     return
 }
 
@@ -111,4 +111,4 @@ if (-not $onPath -and -not $NoPathUpdate -and -not $DryRun) {
     }
 }
 
-Write-Host 'Done. Run: plumbcenter gui'
+Write-Host 'Done. First run: plumbcenter status'

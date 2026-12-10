@@ -312,7 +312,10 @@ def _cmd_status(args) -> int:
         return 1 if broken else 0
     print(_table(["app", "state", "next"],
                  [[r["app"], r["state"], r["command"] or r["hint"] or "-"] for r in rows]))
-    if not cached:
+    if not any(s.installed for s in statuses):
+        print("nothing installed yet. Try one: plumbcenter install plumbdoctor, "
+              "then plumbcenter run plumbdoctor demo")
+    elif not cached:
         print("tip: run `plumbcenter updates --refresh` to also see which apps have an update")
     return 1 if broken else 0   # the check ran and an installed app cannot run
 

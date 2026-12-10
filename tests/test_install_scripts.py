@@ -136,7 +136,8 @@ def test_files_exist_and_readme_puts_one_liners_first():
     top = readme[:5000]
     assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1" in top
     assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh" in top
-    assert "## Install (one line)" in top
+    assert top.index("## Install") < top.index("## First run") < top.index("## Next steps")
+    assert "plumbcenter status" in top[top.index("## First run"):]
     assert "pipx" in top and "no tagged release" in top   # no Releases claim before a release exists
 
 

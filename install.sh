@@ -44,14 +44,14 @@ fi
 if command -v pipx >/dev/null 2>&1; then
     say "Installing PlumbCenter with pipx..."
     run pipx install --force "$SPEC"
-    say "Done. Run: plumbcenter gui"
+    say "Done. First run: plumbcenter status"
     exit 0
 fi
 
 if command -v uv >/dev/null 2>&1; then
     say "Installing PlumbCenter with uv tool..."
     run uv tool install --force "$SPEC"
-    say "Done. Run: plumbcenter gui"
+    say "Done. First run: plumbcenter status"
     exit 0
 fi
 
@@ -93,6 +93,6 @@ fi
 
 case ":${PATH:-}:" in
     *":$BIN_DIR:"*) ;;
-    *) say "Add $BIN_DIR to PATH, then run: plumbcenter gui" ;;
+    *) say "Add $BIN_DIR to PATH, then run: plumbcenter status" ;;
 esac
-say "Done. Run: plumbcenter gui"
+say "Done. First run: plumbcenter status"

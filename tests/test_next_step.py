@@ -57,7 +57,15 @@ def test_status_on_an_empty_root_says_install_for_every_app(tmp_path, capsys):
     out = capsys.readouterr().out
     for app in REGISTRY:
         assert f"plumbcenter install {app.id}" in out
-    assert "updates --refresh" in out   # no cached update check yet
+    assert "nothing installed yet. Try one: plumbcenter install plumbdoctor" in out
+
+
+def test_status_with_an_app_but_no_update_check_suggests_a_refresh(tmp_path, capsys, monkeypatch):
+    make_checkout(tmp_path / "plumbscout", "plumbscout")
+    monkeypatch.setattr(runner, "health", lambda app_id, root=None: {"state": "ok", "reasons": []})
+    assert cli.main(["--root", str(tmp_path), "status"]) == 0
+    out = capsys.readouterr().out
+    assert "updates --refresh" in out and "nothing installed yet" not in out
 
 
 def test_status_exits_1_when_an_installed_app_is_broken(tmp_path, capsys):
