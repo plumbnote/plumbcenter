@@ -6,7 +6,7 @@ are when each version was prepared on `main`.
 ## 1.2.0 - unreleased
 
 ### Upgrade notes (breaking)
-- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"): `1` when a safety check refuses (uninstall, update, run of a foreign checkout, a declined prompt) or `providers health` finds a provider down, `2` for usage and input errors (unknown or not-installed app, bad flags or config), `3` for runtime errors (network, git, missing tool, credential store, internal), `130` on Ctrl+C. `run` passes the app's own exit code through. Before, every failure exited `1`. `--debug` / `PLUMB_DEBUG=1` prints the traceback of an unexpected error.
+- Exit codes follow the table shared by all Plumb apps (README, "Exit codes"): `1` when a safety check refuses (uninstall, update, run of a foreign checkout, a declined prompt) or `providers health` finds a provider down, `2` for usage and input errors (unknown or not-installed app, bad flags or config), `3` for runtime errors (network, git, missing tool, credential store, internal), `130` on Ctrl-C. One-line errors are printed as `plumbcenter: error: <message>`. `run` passes the app's own exit code through. Before, every failure exited `1`. `--debug` / `PLUMB_DEBUG=1` prints the traceback of an unexpected error.
 
 ### Added
 
@@ -21,6 +21,7 @@ are when each version was prepared on `main`.
 ### Changed
 
 - "unknown app" errors list the known app ids, and "not installed" errors name the app and the install command.
+- `providers set-key` refuses an unknown provider before it asks for the key, and `providers set-default` lists the known app ids on a typo.
 - All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted; `update` first points their `origin` at `github.com/plumbnote/<app>`, because the old account name is no longer registered and must never serve a fetch. `update` only fast-forwards (to the latest release tag, or to `origin/<branch>` when the app has no release) and refuses a branch that tracks another remote.
 - A pip/pipx/exe-installed hub keeps apps in `~/.plumbnote/apps` and its state in `~/.plumbnote/plumbcenter`. Before, both landed inside the Python environment (`venv/Lib`, `site-packages`). Running from a git clone still uses sibling folders.
 - PlumbBridge is listed again now that its repository is public: `tools` prints the tool definitions for its demo OpenAPI fixture and `demo` runs its MCP round trip. It has no window.

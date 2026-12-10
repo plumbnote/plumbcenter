@@ -17,7 +17,7 @@ from .registry import AppSpec, get_app, not_installed_message, unknown_app_messa
 
 def _fail(message: str, code: int = 2) -> int:
     """Print one line to stderr (no traceback) and return exit code."""
-    print(f"plumbcenter: {message}", file=sys.stderr)
+    print(f"plumbcenter: error: {message}", file=sys.stderr)
     return code
 
 
@@ -170,7 +170,7 @@ def _cmd_update(args) -> int:
                 result = _update(st.id, root, tag=_release_tag(st.id, args, root, want_installed=True))
                 print(f"{result['action']}: {st.id}")
             except InstallError as e:
-                print(f"plumbcenter: {st.id}: {e}", file=sys.stderr)
+                print(f"plumbcenter: error: {st.id}: {e}", file=sys.stderr)
                 worst = max(worst, e.exit_code)
         return worst
     if not args.app:
@@ -323,10 +323,12 @@ def _cmd_setup(args) -> int:
     if app is None:
         return _fail(unknown_app_message(args.app), code=2)
     runner_mod = _load_runner()
-    print(f"setting up {app.id}: creating .venv and installing dependencies (this can take a few minutes)...",
-          file=sys.stderr, flush=True)
+    root = discovery.hub_root(args.root)
     try:
-        result = runner_mod.setup_venv(app.id, root=discovery.hub_root(args.root))
+        runner_mod._check_installed(app, root)   # refuse before promising a long set-up
+        print(f"setting up {app.id}: creating .venv and installing dependencies (this can take a few minutes)...",
+              file=sys.stderr, flush=True)
+        result = runner_mod.setup_venv(app.id, root=root)
     except runner_mod.RunnerError as e:
         return _fail(str(e), e.exit_code)
     print(f"{result['message']}: {result['path']}")
@@ -487,8 +489,12 @@ def _cmd_providers_set_key(args) -> int:
     """Read the key from a hidden prompt or piped stdin. Never from argv (shell history, process lists)."""
     import getpass
 
+    from .providers import PROVIDERS, get_provider
     from .providers.store import ProviderError, ProviderStore
 
+    # Refuse a typo before the user types a secret into the prompt.
+    if get_provider(args.provider) is None:
+        return _fail(f"unknown provider: {args.provider} (known: {', '.join(p.id for p in PROVIDERS)})")
     try:
         key = (getpass.getpass(f"API key for {args.provider}: ") if sys.stdin.isatty()
                else sys.stdin.readline()).strip()
@@ -549,7 +555,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                "       `status` found a broken app)\n"
                "  2    usage or input error (bad flags, unknown app, not installed)\n"
                "  3    runtime error (network, git, missing tool, internal)\n"
-               "  130  interrupted\n"
+               "  130  interrupted (Ctrl-C)\n"
                "  `run` passes the app's own exit code through.")
     parser.add_argument("--version", action="version", version=f"plumbcenter {__version__}")
     parser.add_argument("--debug", action="store_true",

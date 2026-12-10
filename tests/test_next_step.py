@@ -86,6 +86,7 @@ def test_setup_runs_the_runner_and_prints_where(tmp_path, capsys, monkeypatch):
         return {"message": "Virtual environment ready", "path": str(tmp_path / ".venv")}
 
     monkeypatch.setattr(runner, "setup_venv", fake_setup)   # never pip install in a test
+    make_checkout(tmp_path / "plumbdoctor", "plumbdoctor")
     assert cli.main(["--root", str(tmp_path), "setup", "plumbdoctor"]) == 0
     captured = capsys.readouterr()
     assert seen["app"] == "plumbdoctor" and "Virtual environment ready" in captured.out
@@ -94,10 +95,13 @@ def test_setup_runs_the_runner_and_prints_where(tmp_path, capsys, monkeypatch):
 
 def test_setup_of_an_app_that_is_not_installed_says_how_to_install_it(tmp_path, capsys):
     assert cli.main(["--root", str(tmp_path), "setup", "plumbdoctor"]) == 2
-    assert "install it first: plumbcenter install plumbdoctor" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "install it first: plumbcenter install plumbdoctor" in err
+    assert "can take a few minutes" not in err   # no progress promise for a set-up that cannot start
 
 
-@pytest.mark.parametrize("argv", [["info", "nope"], ["run", "nope"], ["install", "nope"], ["setup", "nope"]])
+@pytest.mark.parametrize("argv", [["info", "nope"], ["run", "nope"], ["install", "nope"], ["setup", "nope"],
+                                  ["providers", "set-default", "nope", "openai"]])
 def test_unknown_app_lists_the_known_ids(tmp_path, argv, capsys):
     assert cli.main(["--root", str(tmp_path), *argv]) == 2
     err = capsys.readouterr().err
