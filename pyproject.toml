@@ -44,5 +44,8 @@ plumbcenter-gui = "plumbcenter.gui.app:main"
 [tool.setuptools.packages.find]
 include = ["plumbcenter*"]
 
+[tool.setuptools.package-data]
+plumbcenter = ["skill/SKILL.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

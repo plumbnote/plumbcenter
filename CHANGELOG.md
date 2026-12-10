@@ -10,6 +10,7 @@ are when each version was prepared on `main`.
 
 ### Added
 
+- `plumbcenter mcp`: a read-only MCP server on stdio (stdlib only) with `list_apps` and `app_status`. `plumbcenter mcp setup --client {claude-desktop,cursor,gemini,claude-code,codex,opencode,vscode}` writes or prints the client config; `--all` also connects every installed Plumb app whose own `mcp` server answers. `plumbcenter skill install|path` ships a Claude skill. `status --json` rows also carry `installed`, `running` and `update`.
 - `plumbcenter status [--json]`: one line per app with its state and the command to run next (install, set up, update, or how to fix a broken checkout). It makes no network call and exits 1 when an installed app is broken. The Apps page cards show the same advice as a "Next:" line.
 - `plumbcenter setup <app>`: the CLI twin of the Set up button.
 - `plumbcenter --help` has a one-line description, examples and the exit-code table.
