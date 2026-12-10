@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ... import discovery, installer, runner, updater
 from ...discovery import AppStatus
+from ...nextstep import next_step
 from ...registry import REGISTRY, get_app
 from ..tasks import run_in_background
 from ..widgets.app_card import AppCard
@@ -323,12 +324,16 @@ class AppsPage(QWidget):
                     pass
             defaults = _try_get_provider_defaults(store)
             provider_names = _try_get_provider_names(store)
+            cached = {row.get("app_id"): row for row in (updater.load_cache().get("statuses") or [])}
+            hints = {st.id: next_step(st.id, st.installed, health_map.get(st.id), cached.get(st.id))["hint"]
+                     for st in statuses}
             return {
                 "statuses": statuses,
                 "procs": procs,
                 "health": health_map,
                 "defaults": defaults,
                 "provider_names": provider_names,
+                "hints": hints,
             }
 
         def _on_ok(data: dict) -> None:
@@ -360,6 +365,7 @@ class AppsPage(QWidget):
                     health=self._health_map.get(st.id),
                     running_proc=self._running_map.get(st.id),
                     provider_label=plabel,
+                    next_hint=data["hints"].get(st.id),
                 )
             self._relayout_cards()
 

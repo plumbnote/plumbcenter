@@ -12,7 +12,7 @@ from typing import List, Optional
 from . import __version__, discovery
 from .installer import (InstallError, UnknownAppError, clone_url_for, install as _install,
                         uninstall as _uninstall, update as _update)
-from .registry import AppSpec, get_app, REGISTRY
+from .registry import AppSpec, get_app, not_installed_message, unknown_app_message, REGISTRY
 
 
 def _fail(message: str, code: int = 2) -> int:
@@ -87,7 +87,7 @@ def _cmd_info(args) -> int:
     try:
         s = discovery.get_status(args.app, root)
     except KeyError:
-        return _fail(f"unknown app: {args.app}", code=2)
+        return _fail(unknown_app_message(args.app), code=2)
 
     if args.json:
         print(json.dumps(s.to_dict(), indent=2))
@@ -148,7 +148,7 @@ def _cmd_uninstall(args) -> int:
         result = _uninstall(args.app, root, force=args.force, delete_ignored=args.delete_ignored,
                             foreign=args.foreign)
     except (KeyError, UnknownAppError):
-        return _fail(f"unknown app: {args.app}", code=2)
+        return _fail(unknown_app_message(args.app), code=2)
     except EOFError:
         return _fail("no confirmation given; pass --yes to uninstall without a prompt", code=2)
     except InstallError as e:
@@ -189,7 +189,7 @@ def _resolve(args, kind: str):
     """Validate app/action against the registry. Returns (app, action_name) or an exit code."""
     app = get_app(args.app)
     if app is None:
-        return _fail(f"unknown app: {args.app}", code=2)
+        return _fail(unknown_app_message(args.app), code=2)
     name = args.action
     if not name:
         candidates = [a for a in app.actions if a.kind == kind]
@@ -282,15 +282,54 @@ def _cmd_logs(args) -> int:
 def _cmd_open(args) -> int:
     app = get_app(args.app)
     if app is None:
-        return _fail(f"unknown app: {args.app}", code=2)
+        return _fail(unknown_app_message(args.app), code=2)
     runner_mod = _load_runner()
     try:
         result = runner_mod.open_app(app.id, root=discovery.hub_root(args.root))
     except runner_mod.RunnerError as e:
         return _fail(str(e), e.exit_code)
     if not result.get("opened"):
-        return _fail(f"{app.id} is not installed; nothing to open", code=2)
+        return _fail(not_installed_message(app.id), code=2)
     print(f"opened {result['opened']}")
+    return 0
+
+
+def _cmd_status(args) -> int:
+    """Each app's state and the one command that moves it forward. No network: update
+    state comes from the last `updates --refresh`."""
+    from . import updater
+    from .nextstep import next_step
+
+    root = discovery.hub_root(args.root)
+    runner_mod = _load_runner()
+    cached = {row.get("app_id"): row for row in (updater.load_cache().get("statuses") or [])}
+    rows = []
+    for s in discovery.scan(root):
+        health = runner_mod.health(s.id, root=root) if s.installed else None
+        rows.append({"app": s.id, **next_step(s.id, s.installed, health, cached.get(s.id))})
+    broken = any(r["state"] == "broken" for r in rows)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 1 if broken else 0
+    print(_table(["app", "state", "next"],
+                 [[r["app"], r["state"], r["command"] or r["hint"] or "-"] for r in rows]))
+    if not cached:
+        print("tip: run `plumbcenter updates --refresh` to also see which apps have an update")
+    return 1 if broken else 0   # the check ran and an installed app cannot run
+
+
+def _cmd_setup(args) -> int:
+    app = get_app(args.app)
+    if app is None:
+        return _fail(unknown_app_message(args.app), code=2)
+    runner_mod = _load_runner()
+    print(f"setting up {app.id}: creating .venv and installing dependencies (this can take a few minutes)...",
+          file=sys.stderr, flush=True)
+    try:
+        result = runner_mod.setup_venv(app.id, root=discovery.hub_root(args.root))
+    except runner_mod.RunnerError as e:
+        return _fail(str(e), e.exit_code)
+    print(f"{result['message']}: {result['path']}")
     return 0
 
 
@@ -492,11 +531,26 @@ def _cmd_providers_set_default(args) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="plumbcenter", description="PlumbCenter hub CLI",
-        epilog="exit codes (shared by all Plumb apps): 0 success; 1 ran fine but the result is negative "
-               "(a safety check refused, a provider is down); 2 usage or input error (bad flags, unknown "
-               "app, not installed); 3 runtime error (network, git, missing tool, internal); 130 interrupted. "
-               "`run` passes the app's own exit code through.")
+        prog="plumbcenter",
+        description="PlumbCenter: install, update, set up and launch the Plumbnote apps, and keep "
+                    "your AI provider keys in one place.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="examples:\n"
+               "  plumbcenter status                 what to do next with each app\n"
+               "  plumbcenter install plumbdoctor    download an app (latest release)\n"
+               "  plumbcenter run plumbdoctor        run its demo\n"
+               "  plumbcenter start plumbdoctor      open its window\n"
+               "  plumbcenter providers set-key openai\n"
+               "  plumbcenter gui                    the desktop hub\n"
+               "\n"
+               "exit codes (shared by all Plumb apps):\n"
+               "  0    success\n"
+               "  1    ran fine but the result is negative (a safety check refused, a provider is down,\n"
+               "       `status` found a broken app)\n"
+               "  2    usage or input error (bad flags, unknown app, not installed)\n"
+               "  3    runtime error (network, git, missing tool, internal)\n"
+               "  130  interrupted\n"
+               "  `run` passes the app's own exit code through.")
     parser.add_argument("--version", action="version", version=f"plumbcenter {__version__}")
     parser.add_argument("--debug", action="store_true",
                         help="print a traceback on unexpected errors (or set PLUMB_DEBUG=1)")
@@ -511,6 +565,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--json", action="store_true", help="JSON output")
     p.add_argument("--remote", action="store_true", help="include GitHub stars/release (network)")
     p.set_defaults(func=_cmd_list)
+
+    p = sub.add_parser("status", help="each app's state and what to do next (no network)")
+    p.add_argument("--json", action="store_true", help="JSON output")
+    p.set_defaults(func=_cmd_status)
 
     p = sub.add_parser("info", help="show app info")
     p.add_argument("app", help="app id")
@@ -540,6 +598,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--tag", help="fast-forward to this release tag (default: the latest GitHub release)")
     p.add_argument("--main", action="store_true", help="fast-forward to origin/<branch>, not a release")
     p.set_defaults(func=_cmd_update)
+
+    p = sub.add_parser("setup", help="give an installed app its own .venv and dependencies (runs pip/npm)")
+    p.add_argument("app", help="app id")
+    p.set_defaults(func=_cmd_setup)
 
     p = sub.add_parser("run", help="run an action (default: demo)")
     p.add_argument("app", help="app id")
