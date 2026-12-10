@@ -295,27 +295,19 @@ def _cmd_open(args) -> int:
 def _cmd_status(args) -> int:
     """Each app's state and the one command that moves it forward. No network: update
     state comes from the last `updates --refresh`."""
-    from . import updater
-    from .nextstep import next_step
+    from .mcp import status_rows
 
-    root = discovery.hub_root(args.root)
-    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
-    statuses = discovery.scan(root)
-    cached = updater.cached_rows(statuses)
-    rows = []
-    for s in statuses:
-        health = runner_mod.health(s.id, root=root) if s.installed else None
-        rows.append({"app": s.id, **next_step(s.id, s.installed, health, cached.get(s.id))})
+    rows = status_rows(args.root)
     broken = any(r["state"] == "broken" for r in rows)
     if args.json:
         print(json.dumps(rows, indent=2))
         return 1 if broken else 0
     print(_table(["app", "state", "next"],
                  [[r["app"], r["state"], r["command"] or r["hint"] or "-"] for r in rows]))
-    if not any(s.installed for s in statuses):
+    if not any(r["installed"] for r in rows):
         print("nothing installed yet. Try one: plumbcenter install plumbdoctor, "
               "then plumbcenter run plumbdoctor demo")
-    elif not cached:
+    elif all(r["update"] is None for r in rows if r["installed"]):
         print("tip: run `plumbcenter updates --refresh` to also see which apps have an update")
     return 1 if broken else 0   # the check ran and an installed app cannot run
 
@@ -550,6 +542,28 @@ def _cmd_providers_set_default(args) -> int:
     return 0
 
 
+def _cmd_mcp(args) -> int:
+    from . import mcp
+
+    if args.mcp_command is None:
+        return mcp.serve(sys.stdin.buffer, sys.stdout.buffer, args.root)
+    try:
+        return mcp.setup(args.client, args.print, args.all, args.root)
+    except mcp.SetupError as exc:
+        return _fail(str(exc), exc.exit_code)
+
+
+def _cmd_skill(args) -> int:
+    from . import mcp
+
+    if args.skill_command == "path":
+        print(mcp.skill_source())
+        return 0
+    print(f"installed the PlumbCenter skill: {mcp.skill_install()}")
+    print("Claude Code loads it in new sessions.")
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="plumbcenter",
@@ -563,6 +577,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                "  plumbcenter start plumbdoctor      open its window\n"
                "  plumbcenter providers set-key openai\n"
                "  plumbcenter gui                    the desktop hub\n"
+               "  plumbcenter mcp setup --all        connect Claude, Cursor, VS Code or a terminal agent\n"
                "\n"
                "exit codes (shared by all Plumb apps):\n"
                "  0    success\n"
@@ -666,6 +681,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("diagnostics", help="write a redacted diagnostics bundle (.json or .zip)")
     p.add_argument("out", nargs="?", default="plumbcenter-diagnostics.json", help="output file")
     p.set_defaults(func=_cmd_diagnostics)
+
+    p = sub.add_parser("mcp", help="run the MCP server (stdio) for Claude, Cursor, VS Code and terminal agents",
+                       description="With no subcommand: a read-only MCP server on stdin/stdout "
+                                   "(tools: list_apps, app_status). `mcp setup` connects a client.")
+    p.set_defaults(func=_cmd_mcp)
+    mcp_sub = p.add_subparsers(dest="mcp_command")
+    p = mcp_sub.add_parser("setup", help="connect a client (default: print what each client needs, change nothing)")
+    p.add_argument("--client", choices=["claude-desktop", "cursor", "gemini", "claude-code", "codex", "opencode",
+                                        "vscode"],
+                   help="claude-desktop, cursor and gemini: merge into their config file; "
+                        "the others: print the command or snippet")
+    p.add_argument("--print", action="store_true", help="print the JSON or commands and write nothing")
+    p.add_argument("--all", action="store_true",
+                   help="also connect every installed Plumb app that has an `mcp` command")
+    p.set_defaults(func=_cmd_mcp)
+
+    p = sub.add_parser("skill", help="the PlumbCenter skill for Claude")
+    skill_sub = p.add_subparsers(dest="skill_command", required=True)
+    skill_sub.add_parser("install", help="copy it to ~/.claude/skills/plumbcenter/ (Claude Code)").set_defaults(
+        func=_cmd_skill)
+    skill_sub.add_parser("path", help="print where the packaged SKILL.md is").set_defaults(func=_cmd_skill)
 
     providers = sub.add_parser("providers", help="list providers, save a key, or set a per-app default")
     providers_sub = providers.add_subparsers(dest="providers_command", required=True)
