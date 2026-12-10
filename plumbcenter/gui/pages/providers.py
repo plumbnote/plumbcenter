@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import webbrowser
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -19,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...providers.catalog import PROVIDERS
 from ...registry import REGISTRY
 from ...providers import health as provider_health
 from ...providers import history as provider_history
@@ -26,40 +26,6 @@ from ..tasks import run_in_background
 from ..widgets.badge import Badge
 from ..widgets.provider_card import ProviderCard
 from ..widgets.toast import ToastManager
-
-
-@dataclass(frozen=True)
-class _FallbackProviderSpec:
-    id: str
-    name: str
-    kind: str
-    base_url: str
-    key_env: str
-    needs_key: bool
-    default_model: str
-    docs_url: str
-    test_kind: str
-
-
-_FALLBACK_PROVIDERS: Tuple[_FallbackProviderSpec, ...] = (
-    _FallbackProviderSpec("openai", "OpenAI", "cloud", "https://api.openai.com/v1", "OPENAI_API_KEY", True, "gpt-4.1-mini", "https://platform.openai.com/docs", "openai"),
-    _FallbackProviderSpec("anthropic", "Anthropic", "cloud", "https://api.anthropic.com", "ANTHROPIC_API_KEY", True, "claude-sonnet-4-20250514", "https://docs.anthropic.com", "anthropic"),
-    _FallbackProviderSpec("gemini", "Google Gemini", "cloud", "https://generativelanguage.googleapis.com/v1beta", "GEMINI_API_KEY", True, "gemini-2.5-flash", "https://ai.google.dev/gemini-api/docs", "gemini"),
-    _FallbackProviderSpec("openrouter", "OpenRouter", "cloud", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", True, "openai/gpt-4.1-mini", "https://openrouter.ai/docs", "openai"),
-    _FallbackProviderSpec("groq", "Groq", "cloud", "https://api.groq.com/openai/v1", "GROQ_API_KEY", True, "llama-3.3-70b-versatile", "https://console.groq.com/docs", "openai"),
-    _FallbackProviderSpec("zai", "Z.ai", "cloud", "https://api.z.ai/api/paas/v4", "ZAI_API_KEY", True, "glm-4.5-air", "https://docs.z.ai", "openai"),
-    _FallbackProviderSpec("ollama", "Ollama", "local", "http://127.0.0.1:11434", "", False, "llama3.2", "https://ollama.com/docs", "ollama"),
-    _FallbackProviderSpec("kilo", "Kilo", "cloud", "https://api.kilo.ai/api/openrouter", "KILO_API_KEY", True, "auto", "https://kilo.ai/docs", "openai"),
-)
-
-
-def _load_provider_catalog() -> Tuple[Any, ...]:
-    try:
-        from ...providers.catalog import PROVIDERS
-
-        return PROVIDERS
-    except Exception:  # noqa: BLE001
-        return _FALLBACK_PROVIDERS
 
 
 def _create_default_store():
@@ -85,7 +51,7 @@ class ProvidersPage(QWidget):
         self._toast = toast
         self._store = provider_store if provider_store is not None else _create_default_store()
         self._on_defaults_changed = on_defaults_changed
-        self._catalog = _load_provider_catalog()
+        self._catalog = PROVIDERS
         self._specs_by_id = {s.id: s for s in self._catalog}
         self._cards: Dict[str, ProviderCard] = {}
         self._default_combos: Dict[str, QComboBox] = {}
@@ -229,10 +195,6 @@ class ProvidersPage(QWidget):
         scroll.setWidget(content)
         root.addWidget(scroll, 1)
 
-        self.reload()
-
-    def set_store(self, store) -> None:
-        self._store = store
         self.reload()
 
     def on_activated(self) -> None:

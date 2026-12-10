@@ -13,7 +13,7 @@ import sys
 import time
 import webbrowser
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from . import installer
 from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
@@ -158,6 +158,13 @@ def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> 
         return False
 
 
+def _require_app(app_id: str) -> AppSpec:
+    app = get_app(app_id)
+    if app is None:
+        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    return app
+
+
 def _check_installed(app: AppSpec, root) -> Path:
     r = root if root is not None else hub_root()
     checkout = find_checkout(app, Path(r))
@@ -261,22 +268,22 @@ def _child_env(checkout: Optional[Path] = None) -> dict:
     return env
 
 
-def _kill_tree(proc: "subprocess.Popen") -> None:
+def _kill_tree(pid: int) -> None:
     """Kill a process and its children (a venv python.exe on Windows is a launcher)."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
-    else:
-        import signal
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
+        return
+    import signal
+    for kill in (os.killpg, os.kill):   # the group first; the process alone if it has none
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            proc.kill()
+            kill(pid, signal.SIGKILL)
+            return
+        except OSError:
+            pass
 
 
 def run_action(app_id, action_name, root=None, timeout=120):
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "run")
     argv = _build_argv(action, checkout)
@@ -289,7 +296,7 @@ def run_action(app_id, action_name, root=None, timeout=120):
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        _kill_tree(proc)   # proc.kill() alone would leave the real interpreter running
+        _kill_tree(proc.pid)   # proc.kill() alone would leave the real interpreter running
         out, err = proc.communicate()
         output = _output_tail((out or "") + (err or ""))
         return {
@@ -308,9 +315,7 @@ def run_action(app_id, action_name, root=None, timeout=120):
 
 
 def start(app_id, action_name, root=None):
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "serve")
     argv = _build_argv(action, checkout)
@@ -337,17 +342,10 @@ def _start_locked(app, action, checkout, argv):
 
     env = _child_env(checkout)
     with open(log_path, "ab") as lf:
-        if os.name == "nt":
-            creationflags = 0x00000200 | 0x00000008 | 0x08000000  # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
-            proc = subprocess.Popen(
-                argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, creationflags=creationflags, shell=False, env=env,
-            )
-        else:
-            proc = subprocess.Popen(
-                argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, start_new_session=True, shell=False, env=env,
-            )
+        detach = ({"creationflags": 0x00000200 | 0x00000008 | 0x08000000}   # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
+                  if os.name == "nt" else {"start_new_session": True})
+        proc = subprocess.Popen(argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, shell=False, env=env, **detach)
 
     # A launch that dies at once (missing dependency, bad interpreter) must say why.
     try:
@@ -386,7 +384,7 @@ def _start_locked(app, action, checkout, argv):
 
 def stop(app_id, action_name):
     """Stop a serve action. ``was_running`` is False when there was nothing of ours to stop."""
-    app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
+    app_id_n = app_id.strip().lower()
     with _procs_lock():
         return _stop_locked(app_id_n, action_name)
 
@@ -400,15 +398,7 @@ def _stop_locked(app_id_n, action_name):
     pid, exe, created = rec.get("pid"), rec.get("exe"), rec.get("created")
     was_running = bool(pid and _is_alive(pid, exe, created))
     if was_running:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
-        else:
-            import signal
-            for target in (lambda: os.killpg(pid, signal.SIGKILL), lambda: os.kill(pid, signal.SIGKILL)):
-                try:
-                    target()
-                except (ProcessLookupError, PermissionError, OSError):
-                    pass
+        _kill_tree(int(pid))
         deadline = time.time() + 5
         while time.time() < deadline and _is_alive(pid, exe, created):
             time.sleep(0.1)
@@ -439,7 +429,7 @@ def _status_locked(app_id):
     result = []
     changed = False
     for k, rec in list(procs.items()):
-        if app_id is not None and rec.get("app") != (app_id.strip().lower() if isinstance(app_id, str) else app_id):
+        if app_id is not None and rec.get("app") != app_id.strip().lower():
             continue
         pid = rec.get("pid")
         running = _is_alive(pid, rec.get("exe"), rec.get("created"))
@@ -477,10 +467,8 @@ def _status_locked(app_id):
 
 
 def open_app(app_id, root=None):
-    app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
-    app = get_app(app_id_n)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
+    app_id_n = app.id
     # if a served app is running, open its launch link (token included) or plain URL
     for rec in _load_procs().values():
         if rec.get("app") != app_id_n or not _is_alive(rec.get("pid"), rec.get("exe"), rec.get("created")):
@@ -511,9 +499,7 @@ def open_app(app_id, root=None):
 
 
 def _output_tail(text: str, limit: int = 65536) -> str:
-    if len(text) > limit:
-        return text[-limit:]
-    return text
+    return text[-limit:]
 
 
 def setup_venv(app_id, root=None) -> dict:
@@ -525,9 +511,7 @@ def setup_venv(app_id, root=None) -> dict:
     only skips npm lifecycle scripts at install time.
     Raises ``RunnerError`` when the app is unknown, not installed, or a command fails.
     """
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
     checkout = _check_installed(app, root)
 
     def _step(argv, timeout, what):
@@ -585,7 +569,7 @@ def health(app_id, root=None) -> dict:
     Checks install, a clean git worktree, required executables on PATH (Python included), and
     for Node apps whether ``node_modules`` exists.
     """
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
+    app = get_app(app_id)
     if app is None:
         return {"state": "error", "reasons": [f"unknown app: {app_id}"]}
     workspace = Path(root) if root is not None else hub_root()
@@ -631,7 +615,7 @@ def health(app_id, root=None) -> dict:
 
 
 def tail_log(app_id, action_name, lines=50):
-    app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
+    app_id_n = app_id.strip().lower()
     log_path = state_dir() / "logs" / f"{app_id_n}-{action_name}.log"
     if not log_path.is_file():
         return ""

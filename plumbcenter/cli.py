@@ -10,21 +10,15 @@ import traceback
 from typing import List, Optional
 
 from . import __version__, discovery
-from .installer import (InstallError, UnknownAppError, clone_url_for, install as _install,
+from .installer import (InstallError, UnknownAppError, install as _install,
                         uninstall as _uninstall, update as _update)
-from .registry import AppSpec, get_app, not_installed_message, unknown_app_message, REGISTRY
+from .registry import get_app, not_installed_message, unknown_app_message
 
 
 def _fail(message: str, code: int = 2) -> int:
     """Print one line to stderr (no traceback) and return exit code."""
     print(f"plumbcenter: error: {message}", file=sys.stderr)
     return code
-
-
-def _load_runner():
-    """Lazy import: commands that never run an app stay fast."""
-    from . import runner as _runner
-    return _runner
 
 
 def _table(headers: List[str], rows: List[List[str]]) -> str:
@@ -126,16 +120,22 @@ def _release_tag(app_id: str, args, root, want_installed: bool) -> Optional[str]
     return rel.tag if rel else None
 
 
+def _print_result(result: dict) -> int:
+    """What install/update did, and where."""
+    at = f" ({result['ref']} at {result['commit']})" if result.get("commit") else ""
+    print(f"{result['action']}: {result['app']} -> {result['path']}{at}")
+    if result.get("output"):
+        print(result["output"])
+    return 0
+
+
 def _cmd_install(args) -> int:
     root = discovery.hub_root(args.root)
     try:
         result = _install(args.app, root, tag=_release_tag(args.app, args, root, want_installed=False))
     except InstallError as e:
         return _fail(str(e), e.exit_code)
-    print(f"{result['action']}: {result['app']} -> {result['path']}" + (f" ({result['ref']} at {result['commit']})" if result.get('commit') else ""))
-    if result.get("output"):
-        print(result["output"])
-    return 0
+    return _print_result(result)
 
 
 def _cmd_uninstall(args) -> int:
@@ -179,10 +179,7 @@ def _cmd_update(args) -> int:
         result = _update(args.app, root, tag=_release_tag(args.app, args, root, want_installed=True))
     except InstallError as e:
         return _fail(str(e), e.exit_code)
-    print(f"{result['action']}: {result['app']} -> {result['path']}" + (f" ({result['ref']} at {result['commit']})" if result.get('commit') else ""))
-    if result.get("output"):
-        print(result["output"])
-    return 0
+    return _print_result(result)
 
 
 def _resolve(args, kind: str):
@@ -207,7 +204,7 @@ def _cmd_run(args) -> int:
     if isinstance(resolved, int):
         return resolved
     app, name = resolved
-    runner_mod = _load_runner()
+    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
     try:
         result = runner_mod.run_action(app.id, name, root=discovery.hub_root(args.root))
     except runner_mod.RunnerError as e:
@@ -229,7 +226,7 @@ def _cmd_start(args) -> int:
     if isinstance(resolved, int):
         return resolved
     app, name = resolved
-    runner_mod = _load_runner()
+    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
     try:
         result = runner_mod.start(app.id, name, root=discovery.hub_root(args.root))
     except runner_mod.RunnerError as e:
@@ -247,7 +244,7 @@ def _cmd_stop(args) -> int:
     if isinstance(resolved, int):
         return resolved
     app, name = resolved
-    runner_mod = _load_runner()
+    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
     try:
         result = runner_mod.stop(app.id, name)
     except runner_mod.RunnerError as e:
@@ -257,7 +254,7 @@ def _cmd_stop(args) -> int:
 
 
 def _cmd_ps(args) -> int:
-    runner_mod = _load_runner()
+    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
     procs = runner_mod.status()
     if args.json:
         print(json.dumps(procs, indent=2))
@@ -275,7 +272,8 @@ def _cmd_logs(args) -> int:
     if isinstance(resolved, int):
         return resolved
     app, name = resolved
-    print(_load_runner().tail_log(app.id, name))
+    from .runner import tail_log
+    print(tail_log(app.id, name))
     return 0
 
 
@@ -283,7 +281,7 @@ def _cmd_open(args) -> int:
     app = get_app(args.app)
     if app is None:
         return _fail(unknown_app_message(args.app), code=2)
-    runner_mod = _load_runner()
+    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
     try:
         result = runner_mod.open_app(app.id, root=discovery.hub_root(args.root))
     except runner_mod.RunnerError as e:
@@ -301,7 +299,7 @@ def _cmd_status(args) -> int:
     from .nextstep import next_step
 
     root = discovery.hub_root(args.root)
-    runner_mod = _load_runner()
+    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
     statuses = discovery.scan(root)
     cached = updater.cached_rows(statuses)
     rows = []
@@ -323,7 +321,7 @@ def _cmd_setup(args) -> int:
     app = get_app(args.app)
     if app is None:
         return _fail(unknown_app_message(args.app), code=2)
-    runner_mod = _load_runner()
+    from . import runner as runner_mod   # lazy: commands that never run an app stay fast
     root = discovery.hub_root(args.root)
     try:
         runner_mod._check_installed(app, root)   # refuse before promising a long set-up
@@ -342,11 +340,7 @@ def _cmd_gui(args) -> int:
         from .gui.app import main as gui_main
     except Exception as exc:
         return _fail(f"GUI is not available: {exc}", code=3)
-    argv = ["plumbcenter"]
-    if getattr(args, "minimized", False):
-        argv.append("--minimized")
-    if getattr(args, "check_updates", False):
-        argv.append("--check-updates")
+    argv = ["plumbcenter"] + ["--minimized"] * args.minimized + ["--check-updates"] * args.check_updates
     try:
         code = gui_main(argv)
     except Exception as exc:
@@ -366,8 +360,7 @@ def _cmd_updates(args) -> int:
         if not args.no_cache:
             updater.save_cache(statuses)
         rows = [updater.status_to_dict(s) for s in statuses]
-        cache = updater.load_cache() if not args.no_cache else {}
-        generated_at = cache.get("generated_at")
+        generated_at = None if args.no_cache else updater.load_cache().get("generated_at")
     else:
         cache = updater.load_cache()
         rows = cache.get("statuses") or []
