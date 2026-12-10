@@ -225,10 +225,18 @@ def _keyring_usable() -> bool:
     return True
 
 
+class NoStoreBackend(MemoryBackend):
+    """No credential store on this machine: refuse to save, rather than keep a key that is lost at exit."""
+
+    def set(self, name: str, value: str) -> None:
+        raise RuntimeError("no OS credential store found; install and unlock a keyring backend "
+                           "(for example gnome-keyring or KWallet), then try again")
+
+
 def default_backend() -> SecretBackend:
-    """Keyring when it works, else per-user DPAPI on Windows, else memory."""
+    """Keyring when it works, else per-user DPAPI on Windows, else a store that refuses to save."""
     if _keyring_usable():
         return KeyringBackend()
     if sys.platform == "win32":
         return DpapiFileBackend()
-    return MemoryBackend()
+    return NoStoreBackend()

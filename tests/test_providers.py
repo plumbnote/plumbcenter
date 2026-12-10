@@ -180,12 +180,25 @@ class TesterTests(unittest.TestCase):
         self.assertEqual(result.status, "no_key")
 
     def test_cross_host_redirect_is_not_followed(self):
-        handler = tester._SameHostRedirect("api.openai.com")
+        handler = tester._SameHostRedirect("https://api.openai.com")
         request = urllib.request.Request("https://api.openai.com/v1/models")
         new = handler.redirect_request(
             request, None, 302, "found", {}, "https://evil.example/steal",
         )
         self.assertIsNone(new)
+
+    def test_https_to_http_redirect_on_the_same_host_is_not_followed(self):
+        # urllib would copy the Authorization header onto the plain-http request.
+        handler = tester._SameHostRedirect("https://api.openai.com")
+        request = urllib.request.Request("https://api.openai.com/v1/models")
+        new = handler.redirect_request(
+            request, None, 301, "moved", {}, "http://api.openai.com/v1/models",
+        )
+        self.assertIsNone(new)
+        same = handler.redirect_request(
+            request, None, 301, "moved", {}, "https://api.openai.com/v1/models/",
+        )
+        self.assertIsNotNone(same)
 
 
 if __name__ == "__main__":

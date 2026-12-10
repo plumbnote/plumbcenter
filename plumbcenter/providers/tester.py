@@ -56,14 +56,14 @@ def _check_url(url: str) -> Optional[str]:
 
 
 class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
-    """Follow redirects only when the host does not change."""
+    """Follow redirects only to the same scheme, host and port: urllib re-sends the key headers."""
 
     def __init__(self, origin: str) -> None:
         super().__init__()
-        self.origin = origin.lower()
+        self.origin = urlsplit(origin.lower())[:2]
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if _host(newurl) != self.origin:
+        if urlsplit(newurl.lower())[:2] != self.origin:
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -155,7 +155,7 @@ def test_connection(spec, api_key, base_url=None, timeout=10.0) -> TestResult:
     headers.update(_auth_headers(spec, key))
 
     request = urllib.request.Request(target, headers=headers, method="GET")
-    opener = urllib.request.build_opener(_SameHostRedirect(_host(url_base)))
+    opener = urllib.request.build_opener(_SameHostRedirect(url_base))
     started = time.monotonic()
     body = b""
     try:

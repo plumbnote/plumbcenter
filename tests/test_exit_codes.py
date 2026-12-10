@@ -1,7 +1,7 @@
 """The suite exit-code table (README, "Exit codes"): one case per code. No network."""
 import pytest
 
-from plumbcenter import cli, installer
+from plumbcenter import cli, installer, runner
 from plumbcenter.providers import health
 from tests.test_installer import make_checkout
 
@@ -76,6 +76,6 @@ def test_run_passes_the_apps_own_exit_code_through(tmp_path, app_code):
 
 def test_run_timeout_is_a_runtime_error(tmp_path, monkeypatch):
     _demo(tmp_path, "import time; time.sleep(30)\n")
-    real = cli._load_runner().run_action
-    monkeypatch.setattr(cli._load_runner(), "run_action", lambda *a, **k: real(*a, **{**k, "timeout": 1}))
+    real = runner.run_action
+    monkeypatch.setattr(runner, "run_action", lambda *a, **k: real(*a, **{**k, "timeout": 1}))
     assert cli.main(["--root", str(tmp_path), "run", "plumbgate", "demo"]) == 3

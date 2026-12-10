@@ -33,6 +33,9 @@ def test_parse_and_compare_versions():
     assert updater.parse_version("1.10") == (1, 10, 0)
     assert updater.parse_version("1.2.3-rc1") == (1, 2, 3)
     assert updater.parse_version("nightly") is None
+    # `git describe --always` prints a bare commit id when no tag is reachable: not a version.
+    assert updater.parse_version("3f9a2b1") is None
+    assert updater.parse_version("abc1234") is None
     assert updater.is_newer("1.10.0", "1.9.9")
     assert not updater.is_newer("1.0.0", "1.0.0")
     assert not updater.is_newer("1.0.0", None)       # unknown installed version is never "newer"

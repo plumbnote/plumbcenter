@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from ... import discovery, installer, runner, updater
 from ...discovery import AppStatus
 from ...nextstep import next_step
+from ...providers.catalog import PROVIDERS
 from ...registry import REGISTRY, get_app
 from ..tasks import run_in_background
 from ..widgets.app_card import AppCard
@@ -81,24 +82,6 @@ def _try_get_provider_defaults(provider_store=None) -> Dict[str, str]:
         return dict(store.defaults() or {})
     except Exception:  # noqa: BLE001
         return {}
-
-
-def _try_get_provider_names(provider_store=None) -> Dict[str, str]:
-    try:
-        from ...providers.catalog import PROVIDERS
-
-        return {p.id: p.name for p in PROVIDERS}
-    except Exception:  # noqa: BLE001
-        return {
-            "openai": "OpenAI",
-            "anthropic": "Anthropic",
-            "gemini": "Google Gemini",
-            "openrouter": "OpenRouter",
-            "groq": "Groq",
-            "zai": "Z.ai",
-            "ollama": "Ollama",
-            "kilo": "Kilo",
-        }
 
 
 def _ignored_files_box(parent: QWidget, name: str, ignored: List[str]):
@@ -323,8 +306,8 @@ class AppsPage(QWidget):
                 except Exception:  # noqa: BLE001 - one bad checkout must not blank the page
                     pass
             defaults = _try_get_provider_defaults(store)
-            provider_names = _try_get_provider_names(store)
-            cached = {row.get("app_id"): row for row in (updater.load_cache().get("statuses") or [])}
+            provider_names = {p.id: p.name for p in PROVIDERS}
+            cached = updater.cached_rows(statuses)
             hints = {st.id: next_step(st.id, st.installed, health_map.get(st.id), cached.get(st.id))["hint"]
                      for st in statuses}
             return {

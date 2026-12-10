@@ -88,7 +88,9 @@ def test_updates_page_check_and_one_click_update(qapp, isolated_settings, temp_w
     try:
         page = win.updates_page
         page._checker = lambda root: sweep
-        page._apply = lambda app_id, root=None: applied.append(app_id) or {"ok": True, "action": "updated"}
+        notice = "Could not check for a release (rate limited); using the default branch."
+        page._apply = lambda app_id, root=None: applied.append(app_id) or {"ok": True, "action": "cloned",
+                                                                            "notice": notice}
         win.navigate("updates")                       # first visit triggers a check
         assert _pump(qapp, lambda: len(page._rows) == 4)
         assert page.summary_badge.text() == "1 update available"
@@ -110,6 +112,8 @@ def test_updates_page_check_and_one_click_update(qapp, isolated_settings, temp_w
         assert applied == [] and "github.com/plumbnote/plumbgate" in asked[0]
         page._rows["plumbgate"].action_btn.click()
         assert _pump(qapp, lambda: applied == ["plumbgate"])
+        # A fallback to the default branch is said out loud, as on the Apps page.
+        assert _pump(qapp, lambda: any(notice in t.label.text() for t in page._toast._toasts))
     finally:
         win.close()
 
