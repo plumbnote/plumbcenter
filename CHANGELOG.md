@@ -10,6 +10,9 @@ are when each version was prepared on `main`.
 
 ### Added
 
+- `plumbcenter status [--json]`: one line per app with its state and the command to run next (install, set up, update, or how to fix a broken checkout). It makes no network call and exits 1 when an installed app is broken. The Apps page cards show the same advice as a "Next:" line.
+- `plumbcenter setup <app>`: the CLI twin of the Set up button.
+- `plumbcenter --help` has a one-line description, examples and the exit-code table.
 - **Uninstall** (`plumbcenter uninstall <app>`, and an Uninstall button on each installed card). It asks first, refuses while the app is running, and refuses to delete uncommitted changes, unpushed commits and stashes unless `--force`, git-ignored files such as `.env` unless `--delete-ignored`, and folders the hub did not install unless `--foreign`.
 - **Launch**: PlumbDoctor, PlumbGate, PlumbScout and PlumbStudio open their real desktop window from the hub (`plumbcenter start <app>`, or Launch on the card) as a tracked process with Stop and Logs. PlumbCode gets its `demo`.
 - `plumbcenter --version`, `plumbcenter providers set-key <provider>` (hidden prompt or stdin, never an argument) and `plumbcenter diagnostics [file]`.
@@ -17,6 +20,7 @@ are when each version was prepared on `main`.
 
 ### Changed
 
+- "unknown app" errors list the known app ids, and "not installed" errors name the app and the install command.
 - All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted; `update` first points their `origin` at `github.com/plumbnote/<app>`, because the old account name is no longer registered and must never serve a fetch. `update` only fast-forwards (to the latest release tag, or to `origin/<branch>` when the app has no release) and refuses a branch that tracks another remote.
 - A pip/pipx/exe-installed hub keeps apps in `~/.plumbnote/apps` and its state in `~/.plumbnote/plumbcenter`. Before, both landed inside the Python environment (`venv/Lib`, `site-packages`). Running from a git clone still uses sibling folders.
 - PlumbBridge is listed again now that its repository is public: `tools` prints the tool definitions for its demo OpenAPI fixture and `demo` runs its MCP round trip. It has no window.
