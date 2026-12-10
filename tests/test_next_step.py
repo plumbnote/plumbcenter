@@ -78,6 +78,18 @@ def test_status_reads_the_cached_update_check(tmp_path, capsys, monkeypatch):
     assert "plumbcenter update plumbscout" in out and "updates --refresh" not in out
 
 
+def test_status_ignores_a_cached_update_the_checkout_already_has(tmp_path, capsys, monkeypatch):
+    """After `update`, the cached 'update available' row is for an older version: drop it."""
+    make_checkout(tmp_path / "plumbscout", "plumbscout")
+    monkeypatch.setattr(runner, "health", lambda app_id, root=None: {"state": "ok", "reasons": []})
+    monkeypatch.setattr(updater, "load_cache", lambda path=None: {
+        "statuses": [{"app_id": "plumbscout", "state": "update", "current": "v1.0.0", "latest": "v9.0.0"}]})
+    monkeypatch.setattr(cli.discovery, "_get_version", lambda app, path: "v9.0.0")
+    assert cli.main(["--root", str(tmp_path), "status", "--json"]) == 0
+    rows = {r["app"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["plumbscout"]["state"] == "ready"
+
+
 def test_setup_runs_the_runner_and_prints_where(tmp_path, capsys, monkeypatch):
     seen = {}
 

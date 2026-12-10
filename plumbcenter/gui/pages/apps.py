@@ -324,7 +324,7 @@ class AppsPage(QWidget):
                     pass
             defaults = _try_get_provider_defaults(store)
             provider_names = _try_get_provider_names(store)
-            cached = {row.get("app_id"): row for row in (updater.load_cache().get("statuses") or [])}
+            cached = updater.cached_rows(statuses)
             hints = {st.id: next_step(st.id, st.installed, health_map.get(st.id), cached.get(st.id))["hint"]
                      for st in statuses}
             return {

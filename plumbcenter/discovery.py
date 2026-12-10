@@ -87,6 +87,8 @@ def _run_git(path: Path, args: List[str], timeout: int = 15) -> Optional[str]:
     """Run git command in path, return stdout stripped, or None on failure."""
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
+    # Never walk up into an enclosing repo: a broken checkout must not report its parent's state.
+    env["GIT_CEILING_DIRECTORIES"] = str(Path(path).resolve().parent)
     try:
         result = subprocess.run(
             ["git", "-C", str(path)] + args,
@@ -115,13 +117,8 @@ def _get_version(app: AppSpec, path: Path) -> Optional[str]:
                         return version
             except (json.JSONDecodeError, OSError):
                 pass
-    # Try git describe --tags --always
-    desc = _run_git(path, ["describe", "--tags", "--always"])
-    if desc:
-        return desc
-    # Fallback: short sha
-    sha = _run_git(path, ["rev-parse", "--short", "HEAD"])
-    return sha
+    # --always: a short sha when no tag is reachable; None only when there is no commit at all.
+    return _run_git(path, ["describe", "--tags", "--always"])
 
 
 def _get_branch(path: Path) -> Optional[str]:

@@ -29,7 +29,7 @@ __all__ = [
     "UpdaterError", "ReleaseAsset", "ReleaseInfo", "UpdateStatus", "HUB_ID",
     "parse_version", "is_newer", "fetch_latest_release", "check_updates",
     "pick_asset", "download_asset", "apply_update",
-    "cache_path", "status_to_dict", "save_cache", "load_cache",
+    "cache_path", "status_to_dict", "save_cache", "load_cache", "cached_rows",
 ]
 
 HUB_ID = "plumbcenter"
@@ -85,13 +85,14 @@ class UpdateStatus:
     release: Optional[ReleaseInfo] = field(default=None, repr=False)
 
 
+_SHA = re.compile(r"(?=.*[a-f])[0-9a-f]{7,40}")   # `git describe --always` with no tag in reach
 _VER = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 _PAST_TAG = re.compile(r"-(\d+)-g[0-9a-f]+$")   # `git describe`: <tag>-<commits since>-g<sha>
 
 
 def parse_version(text: Optional[str]) -> Optional[Tuple[int, int, int]]:
     """'v1.2.3', '1.2', '1.2.3-rc1' -> (1, 2, 3). None when there is no number."""
-    if not text:
+    if not text or _SHA.fullmatch(str(text).strip()):
         return None
     m = _VER.search(str(text).strip().lstrip("vV"))
     if not m:
@@ -365,6 +366,13 @@ def load_cache(path=None) -> Dict[str, Any]:
         return {}
     rows = [r for r in data["statuses"] if isinstance(r, dict) and r.get("app_id")]
     return {"version": data.get("version", 1), "generated_at": data.get("generated_at"), "statuses": rows}
+
+
+def cached_rows(statuses: List[AppStatus]) -> Dict[str, Dict[str, Any]]:
+    """Cached rows by app id, without those for a version the checkout no longer has (updated since)."""
+    versions = {s.id: s.version for s in statuses}
+    return {r["app_id"]: r for r in load_cache().get("statuses", [])
+            if r.get("current") == versions.get(r["app_id"])}
 
 
 def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[Fetcher] = None) -> Dict[str, Any]:

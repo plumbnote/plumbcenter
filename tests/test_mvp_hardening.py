@@ -392,3 +392,19 @@ def test_plumbbridge_is_listed_as_a_cli_with_valid_actions():
     for action in app.actions:
         assert action.kind == "run" and action.argv[0] == "{python}" and action.requires == ("python",)
     assert app.action("tools").argv[1:] == ("-m", "plumbbridge", "tools", "demo/fixture.json")
+
+
+def test_set_key_refuses_when_the_machine_has_no_credential_store(tmp_path, monkeypatch, capsys):
+    """Linux/macOS without a keyring: say so, instead of 'saved' for a key kept only in memory."""
+    from plumbcenter.providers import secrets, store
+
+    monkeypatch.setattr(secrets, "_keyring_usable", lambda: False)
+    monkeypatch.setattr(secrets.sys, "platform", "linux")
+    monkeypatch.setattr(store, "default_backend", secrets.default_backend)
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-test-0123456789abcdef\n"))
+    assert cli.main(["providers", "set-key", "openai"]) == 3
+    err = capsys.readouterr().err
+    assert "no OS credential store" in err and "sk-test" not in err
+    saved = tmp_path / "providers.json"
+    assert not saved.exists() or '"secret"' not in saved.read_text(encoding="utf-8")

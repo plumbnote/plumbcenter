@@ -302,9 +302,10 @@ def _cmd_status(args) -> int:
 
     root = discovery.hub_root(args.root)
     runner_mod = _load_runner()
-    cached = {row.get("app_id"): row for row in (updater.load_cache().get("statuses") or [])}
+    statuses = discovery.scan(root)
+    cached = updater.cached_rows(statuses)
     rows = []
-    for s in discovery.scan(root):
+    for s in statuses:
         health = runner_mod.health(s.id, root=root) if s.installed else None
         rows.append({"app": s.id, **next_step(s.id, s.installed, health, cached.get(s.id))})
     broken = any(r["state"] == "broken" for r in rows)

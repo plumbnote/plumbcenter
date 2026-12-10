@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from . import installer
 from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
-from .discovery import default_state_dir, hub_root, find_checkout
+from .discovery import _is_dirty, default_state_dir, hub_root, find_checkout
 
 __all__ = ["RunnerError", "state_dir", "run_action", "start", "stop",
            "status", "open_app", "tail_log", "get_app", "setup_venv", "health", "restart"]
@@ -600,10 +600,10 @@ def health(app_id, root=None) -> dict:
             errors.append("not a checkout of the official repository")
     except installer.InstallError as exc:
         errors.append(str(exc))
-    status_text = _run_git_status(checkout)
-    if status_text is None:
+    dirty = _is_dirty(checkout)
+    if dirty is None:
         warnings.append("git status unavailable")
-    elif status_text.strip():
+    elif dirty:
         warnings.append("uncommitted changes")
 
     seen = []
@@ -628,25 +628,6 @@ def health(app_id, root=None) -> dict:
     if warnings:
         return {"state": "warn", "reasons": warnings}
     return {"state": "ok", "reasons": []}
-
-
-def _run_git_status(path: Path) -> Optional[str]:
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(path), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            env=env,
-            shell=False,
-        )
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout
 
 
 def tail_log(app_id, action_name, lines=50):

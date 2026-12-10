@@ -181,3 +181,16 @@ class TestVersionAndBranch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_a_broken_checkout_does_not_report_the_enclosing_repo(tmp_path):
+    """An app folder with a corrupt .git inside a workspace that is itself a repo: git must not
+    walk up and show the workspace's commit and changes as the app's."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "f.txt").write_text("x")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "f.txt"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "parent"], check=True)
+    (tmp_path / "untracked.txt").write_text("dirty")
+    app = tmp_path / "plumbdoctor"
+    (app / ".git").mkdir(parents=True)   # e.g. a killed clone
+    assert discovery._get_commit(app) is None
+    assert discovery._is_dirty(app) is None
