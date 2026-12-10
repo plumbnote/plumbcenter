@@ -120,6 +120,14 @@ class AppCard(QFrame):
         self.tagline_label.setMinimumHeight(34)
         root.addWidget(self.tagline_label)
 
+        # What to do next (broken, needs set up, update available). Hidden when there is nothing to do.
+        self.next_label = QLabel("", self)
+        self.next_label.setProperty("role", "muted")
+        self.next_label.setWordWrap(True)
+        self.next_label.setAccessibleName("Next step")
+        self.next_label.setVisible(False)
+        root.addWidget(self.next_label)
+
         # Meta row: git branch/status + AI provider chip
         meta_row = QHBoxLayout()
         meta_row.setSpacing(8)
@@ -257,8 +265,11 @@ class AppCard(QFrame):
         health: Optional[Dict[str, Any]] = None,
         running_proc: Optional[Dict[str, Any]] = None,
         provider_label: Optional[str] = None,
+        next_hint: Optional[str] = None,
     ) -> None:
         self._status = status
+        self.next_label.setText(f"Next: {next_hint}" if next_hint else "")
+        self.next_label.setVisible(bool(next_hint) and status.installed)   # Install is already the only button
         self._running_action = running_proc.get("action") if running_proc else None
         self._running_url = running_proc.get("url") if running_proc else None
 

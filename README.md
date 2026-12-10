@@ -12,6 +12,7 @@ Needs Python 3.11+ (the hub runs on 3.9, PlumbDoctor needs 3.11) and git. No acc
 pip install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
 plumbcenter list                      # the catalogue: nothing installed yet
 plumbcenter install plumbdoctor       # clone its latest release tag into ~/.plumbnote/apps
+plumbcenter status                    # each app's state and the command to run next
 plumbcenter run plumbdoctor demo      # the app's bundled demo, output in your terminal
 plumbcenter start plumbdoctor         # launch the app window; `plumbcenter ps` / `stop plumbdoctor`
 plumbcenter uninstall plumbdoctor     # asks first; refuses if the folder holds anything of yours
@@ -60,7 +61,8 @@ Windows without a keyring, a per-user DPAPI file `secrets/<id>.bin`). Keys are n
 Provider settings live in `~/.plumbnote/providers.json` (`PLUMBNOTE_HOME`).
 
 An app launches with PlumbCenter's own Python, which already has Qt and keyring. **Set up** is
-optional: it gives the app its own `.venv` (`pip install -e .`), or runs `npm ci` for PlumbCheck.
+optional: it gives the app its own `.venv` (`pip install -e .`), or runs `npm ci` for PlumbCheck
+(`plumbcenter setup <app>`, or Set up on the card).
 PlumbCheck needs Node.js 22+. If the Python found is older than the app's `requires-python`,
 launch and Set up stop with a message saying which version is needed.
 
@@ -71,6 +73,8 @@ launch and Set up stop with a message saying which version is needed.
 | `plumbcenter gui [--minimized] [--check-updates]` | Open the desktop hub; optionally start minimized or check updates on launch |
 | `plumbcenter list [--json] [--remote]` | Catalog and install status |
 | `plumbcenter info <app>` | One app |
+| `plumbcenter status [--json]` | Each app's state (`not-installed`, `broken`, `needs-setup`, `update-available`, `ready`) and the one command to run next. No network: update state comes from the last `updates --refresh`. Exits 1 when an installed app is broken. The Apps page shows the same advice as a "Next:" line on the card |
+| `plumbcenter setup <app>` | Give an installed app its own `.venv` and dependencies (runs `pip install` / `npm ci`; see Safety) |
 | `plumbcenter --version` | Print the version |
 | `plumbcenter install <app>` / `update <app>` / `update --all` | Clone or fast-forward to the app's latest GitHub release tag (the default branch when it has no release). `--tag vX.Y.Z` picks a tag, `--main` follows the default branch |
 | `plumbcenter uninstall <app> [--yes] [--force] [--delete-ignored] [--foreign]` | Delete the checkout. Refuses uncommitted or unpushed work (`--force`), git-ignored files such as `.env` (`--delete-ignored`), and folders the hub did not install (`--foreign`) |
@@ -87,17 +91,30 @@ launch and Set up stop with a message saying which version is needed.
 
 The same table in every Plumb app:
 
-| Code | Meaning | In PlumbCenter |
-|---|---|---|
-| 0 | Success; nothing wrong found | The command did what it says |
-| 1 | Ran fine, and the result is negative | A safety check refused: uninstall would delete your work or ignored files, update of a dirty, detached or foreign checkout, run/start/setup of a checkout whose origin is not official, the app is already running, you answered "no" at the prompt; `providers health` found a provider down |
-| 2 | Usage, configuration or input error | Bad flags, unknown app, provider or action, app not installed (or already installed), a release tag that does not exist, an invalid `providers.json` or base URL |
-| 3 | Runtime or environment error | Network, `git clone`/`fetch` failures, git, Python, npm or another tool missing, the credential store failing, a timeout, an unexpected internal error |
-| 130 | Interrupted (Ctrl+C) | |
+| Code | Meaning |
+|---|---|
+| 0 | Success; nothing wrong found |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied |
+| 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
+| 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
+| 130 | Interrupted (Ctrl-C) |
+
+In PlumbCenter:
+
+- **1**: a safety check refused: uninstall would delete your work or ignored files, update of a dirty,
+  detached or foreign checkout, run/start/setup of a checkout whose origin is not official, the app is
+  already running, you answered "no" at the prompt; `providers health` found a provider down; `status`
+  found an installed app that cannot run.
+- **2**: bad flags, unknown app, provider or action, app not installed (or already installed), a release
+  tag that does not exist, an invalid `providers.json` or base URL, an empty key.
+- **3**: `git clone`/`fetch` failures, git, Python, npm or another tool missing, the credential store
+  failing, a timeout, an unexpected internal error.
 
 `plumbcenter run <app> [action]` passes the app's own exit code through when the action fails (the
-Plumb apps use this same table), and exits 3 when the action timed out or was killed by a signal.
-`update --all` exits with the highest code of the apps that failed. Errors are one line on stderr;
+Plumb apps use this same table; PlumbGate adds 4, "held for human approval"), and exits 3 when the
+action timed out or was killed by a signal.
+`update --all` exits with the highest code of the apps that failed. Errors are one line on stderr
+(`plumbcenter: error: <message>`).
 `--debug` or `PLUMB_DEBUG=1` adds the traceback for unexpected errors.
 
 ## Providers
@@ -176,5 +193,9 @@ sentinel `sk-test-SENTINEL`.
 - API keys are entered in the GUI or through `providers set-key` (prompt or stdin). They are never accepted as command-line arguments and are not passed to the apps the hub starts; each app reads the OS keyring itself.
 - The hub opens no network listener. Long-running apps you start (for example PlumbCheck Studio) are separate processes that choose their own port.
 - Logs can hold private launch links (PlumbCheck Studio prints a session token). The log viewer shows raw output, so do not share screenshots or copies of logs.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 Built by [Plumbnote](https://plumbnote.com).

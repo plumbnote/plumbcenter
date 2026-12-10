@@ -10,7 +10,7 @@ from typing import Dict, Any, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 from .discovery import find_checkout, hub_root
-from .registry import AppSpec, LEGACY_REPOS, get_app
+from .registry import AppSpec, LEGACY_REPOS, get_app, not_installed_message, unknown_app_message
 
 
 class InstallError(Exception):
@@ -162,7 +162,7 @@ def install(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None)
     branch). Returns dict with ok/action/path/commit."""
     app = get_app(app_id)
     if app is None:
-        raise UnknownAppError(f"unknown app: {app_id}")
+        raise UnknownAppError(unknown_app_message(app_id))
 
     if root is None:
         root = hub_root()
@@ -229,7 +229,7 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
     Returns dict with ok/action/path/ref/commit."""
     app = get_app(app_id)
     if app is None:
-        raise UnknownAppError(f"unknown app: {app_id}")
+        raise UnknownAppError(unknown_app_message(app_id))
 
     if root is None:
         root = hub_root()
@@ -238,7 +238,7 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
     # The checkout may live under an alias dir_name; refuse if none found.
     target_dir = find_checkout(app, root)
     if target_dir is None:
-        raise InstallError("not installed", exit_code=2)
+        raise InstallError(not_installed_message(app.id), exit_code=2)
 
     # Reject path escapes.
     if not _is_inside_root(target_dir, root):
@@ -325,11 +325,11 @@ def uninstall(app_id: str, root: Optional[Path] = None, force: bool = False,
     ignored file found now (created after the prompt) makes the uninstall refuse."""
     app = get_app(app_id)
     if app is None:
-        raise UnknownAppError(f"unknown app: {app_id}")
+        raise UnknownAppError(unknown_app_message(app_id))
     root = Path(root) if root is not None else hub_root()
     target_dir = find_checkout(app, root)
     if target_dir is None:
-        raise InstallError("not installed", exit_code=2)
+        raise InstallError(not_installed_message(app.id), exit_code=2)
     if not _is_inside_root(target_dir, root):
         raise InstallError("target path escapes root", exit_code=2)
 
