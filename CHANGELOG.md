@@ -43,6 +43,10 @@ are when each version was prepared on `main`.
 - Provider keys are stored under the contract name (keyring username and DPAPI file `secrets/<id>.bin` = the provider id), which PlumbDoctor and PlumbStudio read. Keys saved by earlier versions as `provider.<id>` are moved on first read. `providers.json` records the backend actually used (`keyring` or `dpapi`).
 
 ### Fixed
+- On Windows a single failed process check (for example a `tasklist` timeout) no longer makes `status`, `start` or `stop` forget an app that is still running; the record is dropped only once the process is known to be gone.
+- The log viewer, the Processes page and `status` read at most 256 KB of an app's log, so a huge log no longer freezes the window.
+- `providers set-key` with stdin redirected from `NUL` on Windows no longer waits on the console: it exits 2 with "no key on stdin".
+- `PLUMB_DEBUG` turns on tracebacks for any value except empty or `0`, as in the other Plumb apps.
 
 - On Linux/macOS without a working keyring, `providers set-key` said the key was saved while it was only kept in memory. It now refuses with "no OS credential store found" (exit 3).
 - A `git clone` that timed out left a half-cloned folder that looked installed; it is removed.

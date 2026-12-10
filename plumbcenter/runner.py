@@ -96,16 +96,18 @@ _children: Dict[int, "subprocess.Popen"] = {}   # keeps POSIX children reapable 
 
 
 def _process_name(pid: int) -> Optional[str]:
-    """Image name of a live process (Windows only), else None."""
+    """Image name of a live process (Windows only), "" if there is none, None if the check failed."""
     try:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                              capture_output=True, text=True, timeout=10)
-        for row in csv.reader(out.stdout.splitlines()):
-            if len(row) >= 2 and row[1].strip() == str(pid):
-                return row[0].lower()
     except (OSError, subprocess.SubprocessError):
-        pass
-    return None
+        return None
+    if out.returncode != 0:
+        return None
+    for row in csv.reader(out.stdout.splitlines()):
+        if len(row) >= 2 and row[1].strip() == str(pid):
+            return row[0].lower()
+    return ""
 
 
 def _process_created(pid: int) -> Optional[str]:
@@ -135,16 +137,21 @@ def _process_created(pid: int) -> Optional[str]:
         return None
 
 
-def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> bool:
-    """True if `pid` is our still-running process. `exe` (basename) and `created` (the creation
-    time recorded at start) guard against PID reuse: another python.exe is not ours."""
+def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> Optional[bool]:
+    """True if `pid` is our still-running process, False if it is gone, None if the check failed
+    (keep the record then). `exe` (basename) and `created` (the creation time recorded at start)
+    guard against PID reuse: another python.exe is not ours."""
     if not pid:
         return False
-    if created and _process_created(int(pid)) != created:
-        return False
+    if created:
+        now = _process_created(int(pid))   # None: gone or unreadable, the checks below decide
+        if now is not None and now != created:
+            return False
     if os.name == "nt":
         name = _process_name(int(pid))
-        return name is not None and (not exe or name == exe.lower())
+        if name is None:
+            return None
+        return bool(name) and (not exe or name == exe.lower())
     child = _children.get(int(pid))
     if child is not None:
         if child.poll() is not None:
@@ -328,8 +335,11 @@ def _start_locked(app, action, checkout, argv):
     k = _key(app.id, action.name)
     if k in procs:
         rec = procs[k]
-        if _is_alive(rec.get("pid", 0), rec.get("exe"), rec.get("created")):
+        alive = _is_alive(rec.get("pid", 0), rec.get("exe"), rec.get("created"))
+        if alive:
             raise RunnerError("already running", exit_code=1)
+        if alive is None:
+            raise RunnerError(f"could not check whether {k} is still running; try again")
         # stale: remove
         del procs[k]
 
@@ -396,13 +406,16 @@ def _stop_locked(app_id_n, action_name):
     if rec is None:
         return {"app": app_id_n, "action": action_name, "stopped": True, "was_running": False}
     pid, exe, created = rec.get("pid"), rec.get("exe"), rec.get("created")
-    was_running = bool(pid and _is_alive(pid, exe, created))
+    alive = _is_alive(pid, exe, created)
+    if alive is None:
+        raise RunnerError(f"could not check whether {k} is still running (pid {pid}); record kept, try again")
+    was_running = bool(alive)
     if was_running:
         _kill_tree(int(pid))
         deadline = time.time() + 5
-        while time.time() < deadline and _is_alive(pid, exe, created):
+        while time.time() < deadline and _is_alive(pid, exe, created) is not False:
             time.sleep(0.1)
-        if _is_alive(pid, exe, created):
+        if _is_alive(pid, exe, created) is not False:
             raise RunnerError(f"could not stop {app_id_n}:{action_name} (pid {pid}); record kept")
         child = _children.pop(int(pid), None)
         if child is not None:
@@ -432,8 +445,7 @@ def _status_locked(app_id):
         if app_id is not None and rec.get("app") != app_id.strip().lower():
             continue
         pid = rec.get("pid")
-        running = _is_alive(pid, rec.get("exe"), rec.get("created"))
-        if not running:
+        if _is_alive(pid, rec.get("exe"), rec.get("created")) is False:   # unknown: keep the record
             del procs[k]
             changed = True
             continue
@@ -443,15 +455,10 @@ def _status_locked(app_id):
         # find action url_pattern
         app = get_app(rec["app"])
         action = app.action(rec["action"]) if app else None
-        if log_path and Path(log_path).is_file():
-            try:
-                text = Path(log_path).read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                text = ""
-            if action and action.url_pattern:
-                m = re.search(action.url_pattern, text)
-                if m:
-                    url = m.group(0)
+        if log_path and action and action.url_pattern:
+            m = re.search(action.url_pattern, _read_log(log_path))
+            if m:
+                url = m.group(0)
         result.append({
             "app": rec["app"],
             "action": rec["action"],
@@ -476,8 +483,8 @@ def open_app(app_id, root=None):
         action = app.action(rec.get("action", ""))
         target = None
         for pattern in (action.launch_pattern if action else None, action.url_pattern if action else None):
-            if pattern and rec.get("log") and Path(rec["log"]).is_file():
-                m = re.search(pattern, Path(rec["log"]).read_text(encoding="utf-8", errors="replace"))
+            if pattern and rec.get("log"):
+                m = re.search(pattern, _read_log(rec["log"]))
                 if m:
                     target = m.group(0)
                     break
@@ -616,12 +623,22 @@ def health(app_id, root=None) -> dict:
 
 def tail_log(app_id, action_name, lines=50):
     app_id_n = app_id.strip().lower()
-    log_path = state_dir() / "logs" / f"{app_id_n}-{action_name}.log"
-    if not log_path.is_file():
-        return ""
+    content = _read_log(state_dir() / "logs" / f"{app_id_n}-{action_name}.log", from_end=True)
+    return "\n".join(content.splitlines()[-lines:])
+
+
+_LOG_WINDOW = 256 * 1024   # the GUI polls logs on its thread: a huge log must not freeze it
+
+
+def _read_log(path, from_end: bool = False) -> str:
+    """At most _LOG_WINDOW bytes of a log: its start (where apps print their URL) or its end."""
     try:
-        content = log_path.read_text(encoding="utf-8", errors="replace")
+        with open(path, "rb") as f:
+            skip = max(0, os.fstat(f.fileno()).st_size - _LOG_WINDOW) if from_end else 0
+            f.seek(skip)
+            data = f.read(_LOG_WINDOW)
     except OSError:
         return ""
-    parts = content.splitlines()
-    return "\n".join(parts[-lines:])
+    if skip:
+        data = data.partition(b"\n")[2]   # drop the partial first line
+    return data.decode("utf-8", errors="replace")

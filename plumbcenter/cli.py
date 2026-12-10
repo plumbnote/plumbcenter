@@ -482,6 +482,21 @@ def _cmd_providers_list(args) -> int:
     return 0
 
 
+def _stdin_is_console() -> bool:
+    """isatty() is also True for NUL on Windows, where getpass would then wait on the console."""
+    if not sys.stdin.isatty():
+        return False
+    if os.name != "nt":
+        return True
+    import ctypes
+    import msvcrt
+    try:
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+    except (OSError, ValueError):
+        return False
+    return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(ctypes.c_ulong())))
+
+
 def _cmd_providers_set_key(args) -> int:
     """Read the key from a hidden prompt or piped stdin. Never from argv (shell history, process lists)."""
     import getpass
@@ -493,10 +508,13 @@ def _cmd_providers_set_key(args) -> int:
     if get_provider(args.provider) is None:
         return _fail(f"unknown provider: {args.provider} (known: {', '.join(p.id for p in PROVIDERS)})")
     try:
-        key = (getpass.getpass(f"API key for {args.provider}: ") if sys.stdin.isatty()
+        console = _stdin_is_console()
+        key = (getpass.getpass(f"API key for {args.provider}: ") if console
                else sys.stdin.readline()).strip()
         if not key:
-            return _fail("no key given")
+            return _fail("no key given" if console else
+                         f"no key on stdin; pipe one in, or run `plumbcenter providers set-key {args.provider}` "
+                         "in a terminal for a hidden prompt")
         store = ProviderStore()
         store.configure(args.provider, api_key=key, enabled=True)
         if store.get_key(args.provider) != key:   # a backend that accepts and forgets
@@ -681,7 +699,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     except SystemExit:
         raise
     except Exception as e:  # noqa: BLE001 - one line on stderr, never a traceback unless asked
-        if args.debug or os.environ.get("PLUMB_DEBUG") == "1":
+        if args.debug or os.environ.get("PLUMB_DEBUG", "") not in ("", "0"):
             traceback.print_exc()
         return _fail(str(e) or e.__class__.__name__, code=3)
 
