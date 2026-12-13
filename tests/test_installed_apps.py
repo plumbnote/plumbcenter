@@ -83,7 +83,8 @@ def test_installed_command_line_app_launches_tui_with_its_own_exe(local, monkeyp
     app = get_app("plumbcode")
     launch, terminal = runner._installed_argv(app, app.action("app"), None), runner._installed_argv(
         app, app.action("terminal"), None)
-    assert [launch[0], launch[1], Path(launch[2]).resolve(), *launch[3:]] == ["cmd.exe", "/k", exe.resolve(), "tui"]
+    assert launch[:2] == ["cmd.exe", "/k"] and launch[3:] == ["tui"]
+    assert Path(launch[2]).samefile(exe)   # macOS: case-insensitive, either spelling
     assert terminal[-1] == "--help"
 
 
