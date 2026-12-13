@@ -3,6 +3,22 @@
 ## [Unreleased]
 
 ### Added
+- PlumbCenter is now an installed Windows app. `install.ps1` downloads the release zip and checks its SHA-256,
+  then installs to `%LOCALAPPDATA%\Programs\PlumbCenter`, per user. It adds a Start menu shortcut and an
+  Apps & features entry with Uninstall. Releases publish `install.ps1` next to the zip and its `.sha256`.
+- "Update PlumbCenter": the installed app updates itself. It downloads the latest release and verifies its
+  SHA-256 (a mismatch stops the update), then a hidden helper swaps the folder after PlumbCenter exits and
+  restarts it.
+- Start menu shortcuts for the apps, so Windows search finds them. Install (and Set up) adds one, and
+  Uninstall removes it. An app installed another way gets an "Add to Start menu" button. Terminal apps
+  (PlumbCode, PlumbBridge) open a console running their full-screen app.
+- Updates now include apps installed outside the workspace (desktop build, `uv tool`, `pipx` or a private
+  venv). They compare the installed version with the GitHub release and PyPI, and update the same way the
+  app was installed.
+
+### Changed
+- `install.ps1` installs the Windows desktop build instead of the Python package. Use
+  `pipx install plumbcenter` or `install.sh` for the command-line install.
 - `plumbcenter check [apps] [--demo]`: can these apps run here? One result per app as text, JSON, Markdown,
   HTML or JUnit XML (`--format`, and `--out FILE` once per report; the extension picks the format). Exits 1
   when an app fails. The JSON shape is `plumbcenter/schema/check-report.schema.json`.

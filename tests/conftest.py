@@ -31,6 +31,12 @@ def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
     # ...nor apps installed on the developer's machine (a test must never launch the real PlumbGate).
     from plumbcenter import discovery
     monkeypatch.setattr(discovery, "find_installed", lambda app: None)
+    # ...nor the real Start Menu, uv/pipx tool folders or Apps & features entries.
+    from plumbcenter import outside, shortcuts
+    start_menu = tmp_path_factory.mktemp("start_menu")
+    monkeypatch.setattr(shortcuts, "programs_dir", lambda: start_menu)
+    monkeypatch.setattr(outside, "_tool_roots", lambda app: [])
+    monkeypatch.setattr(outside, "_registry_version", lambda name: None)
 
 
 _EXIT_STATUS = 0

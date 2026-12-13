@@ -18,11 +18,17 @@ AI provider keys entered once for all of them.
 
 ## Install
 
-**Windows (PowerShell)**
+**Windows desktop app (PowerShell)**
 
 ```powershell
 irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
 ```
+
+This downloads the latest Windows build from GitHub Releases, checks its SHA-256, and installs it to
+`%LOCALAPPDATA%\Programs\PlumbCenter` for your user only (no admin rights). It adds PlumbCenter to the
+Start menu and to Settings > Apps, where Uninstall removes it again. PlumbCenter then offers its own
+updates ("Update PlumbCenter" on the Updates page). Every app you install from it gets a Start menu
+entry too, and "Add to Start menu" adds one for an app installed another way.
 
 **macOS / Linux**
 
@@ -38,7 +44,7 @@ pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/ref
 
 or from PyPI: `pipx install plumbcenter`.
 
-Needs Python 3.11+ and git. The installers use `pipx`, then `uv`, then a private virtualenv; they
+The command-line installs need Python 3.11+ and git. `install.sh` uses `pipx`, then `uv`, then a private virtualenv; they
 never need sudo or admin rights and do not edit your shell profile. They install the `v1.2.0`
 release (`PLUMBCENTER_REF` or `-Ref` picks another tag, or `main`).
 

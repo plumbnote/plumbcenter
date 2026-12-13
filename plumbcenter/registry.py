@@ -43,6 +43,7 @@ class AppSpec:
     version_file: Optional[str] = None  # JSON file with a "version" key, e.g. package.json
     extras: str = ""                # pip extras "Set up" installs, e.g. "gui" -> pip install -e .[gui]
     uses_providers: bool = True     # reads a default provider from providers.json (README "Works with")
+    tui: bool = False               # console app whose Start Menu shortcut opens `<id> tui` (the <id>-tui script)
 
     @property
     def repo(self) -> str:
@@ -91,7 +92,7 @@ REGISTRY: Tuple[AppSpec, ...] = (
         ),
     ),
     AppSpec("plumbcode", "PlumbCode", "Hand a coding task between AI subscriptions in one Git workspace.",
-            "beta", ("plumbcode",),
+            "beta", ("plumbcode",), tui=True,
             actions=(_terminal("plumbcode"),
                      Action("demo", "Run demo", "run", ("{python}", "-m", "plumbcode", "demo"),
                             requires=("python",)))),
@@ -109,7 +110,7 @@ REGISTRY: Tuple[AppSpec, ...] = (
             actions=(_gui("plumbstudio.ui.app"), _demo())),
     # A CLI and MCP stdio server, no window: "tools" lists the demo fixture's tool definitions.
     AppSpec("plumbbridge", "PlumbBridge", "OpenAPI operations as agent tools (local MCP server).",
-            "preview", ("plumbbridge",), uses_providers=False,
+            "preview", ("plumbbridge",), uses_providers=False, tui=True,
             actions=(_terminal("plumbbridge"),
                      Action("tools", "List demo tools", "run",
                             ("{python}", "-m", "plumbbridge", "tools", "demo/fixture.json"),

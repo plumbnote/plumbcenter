@@ -50,6 +50,7 @@ class AppCard(QFrame):
     uninstall_clicked = Signal(str)
     open_running_clicked = Signal(str)
     provider_chip_clicked = Signal(str)
+    start_menu_clicked = Signal(str)
 
     def __init__(self, spec: AppSpec, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -224,6 +225,14 @@ class AppCard(QFrame):
         self.folder_btn.clicked.connect(lambda: self.open_folder_clicked.emit(self.spec.id))
         actions_row.addWidget(self.folder_btn)
 
+        self.start_menu_btn = QPushButton("Add to Start menu", self)
+        self.start_menu_btn.setProperty("variant", "ghost")
+        self.start_menu_btn.setProperty("size", "sm")
+        self.start_menu_btn.setToolTip("Add a Start Menu shortcut, so Windows search finds this app")
+        self.start_menu_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.start_menu_btn.clicked.connect(lambda: self.start_menu_clicked.emit(self.spec.id))
+        actions_row.addWidget(self.start_menu_btn)
+
         self.uninstall_btn = QPushButton("Uninstall", self)
         self.uninstall_btn.setProperty("variant", "ghost")
         self.uninstall_btn.setProperty("size", "sm")
@@ -339,7 +348,9 @@ class AppCard(QFrame):
         # Installed by its own installer, not cloned here: it can be launched, nothing else.
         external = not installed and self._status is not None and bool(self._status.app_path)
         self.install_btn.setVisible(not installed and not external)
-        self.update_btn.setVisible(installed)
+        self.update_btn.setVisible(installed or external)   # an outside install updates the way it was installed
+        self.start_menu_btn.setVisible((installed or external) and self._status is not None
+                                       and self._status.start_menu is False)
         self.setup_btn.setVisible(installed)
         self.folder_btn.setVisible(installed)
         self.uninstall_btn.setVisible(installed and not is_running)
