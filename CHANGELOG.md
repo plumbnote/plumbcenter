@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.1] - 2026-12-13
 
 ### Fixed
 - Quitting PlumbCode's or PlumbBridge's TUI closes its console window; it no longer leaves an empty `cmd`
