@@ -76,7 +76,7 @@ class TrayController:
             old.deleteLater()  # clear() drops the action but leaves the old submenu alive
         self._quick_menu = None
         if entries:
-            # Keep a Python reference: older PySide6 (the Python 3.9 wheels) otherwise hands
+            # Keep a Python reference: older PySide6 wheels otherwise hand
             # back a stale wrapper from QAction.menu() after a rebuild.
             sub = self._quick_menu = QMenu("Quick launch", m)
             m.addMenu(sub)

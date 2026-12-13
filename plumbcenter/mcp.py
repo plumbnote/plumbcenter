@@ -253,7 +253,8 @@ CLIENT_NAMES = {"claude-desktop": "Claude Desktop", "cursor": "Cursor", "gemini"
 
 
 def setup(client: Optional[str], print_only: bool, include_family: bool, root=None) -> int:
-    servers = {"plumbcenter": entry(sys.executable, "plumbcenter")}
+    servers = {"plumbcenter": ({"command": sys.executable, "args": ["mcp"]} if getattr(sys, "frozen", False)
+                               else entry(sys.executable, "plumbcenter"))}   # frozen: PlumbCenter.exe mcp
     if include_family:
         found, skipped = family_entries(root)
         servers.update(found)

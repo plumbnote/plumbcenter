@@ -11,7 +11,7 @@
 set -eu
 
 REPO="${PLUMBCENTER_REPO:-plumbnote/plumbcenter}"
-REF="${PLUMBCENTER_REF:-main}"
+REF="${PLUMBCENTER_REF:-v1.2.0}"   # the release; PLUMBCENTER_REF=main for the development branch
 ASSET_URL="${PLUMBCENTER_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBCENTER_SOURCE:-}"
 DRY_RUN="${PLUMBCENTER_INSTALL_DRY_RUN:-0}"
@@ -59,14 +59,14 @@ PYTHON="${PLUMBCENTER_PYTHON:-}"
 if [ -z "$PYTHON" ]; then
     for candidate in python3 python; do
         if command -v "$candidate" >/dev/null 2>&1; then
-            if "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+            if "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
                 PYTHON="$candidate"
                 break
             fi
         fi
     done
 fi
-[ -n "$PYTHON" ] || die "Python 3.9 or newer is required (https://www.python.org/downloads/)"
+[ -n "$PYTHON" ] || die "Python 3.11 or newer is required (https://www.python.org/downloads/)"
 
 BASE="${PLUMBCENTER_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/plumbcenter}"
 VENV="$BASE/venv"

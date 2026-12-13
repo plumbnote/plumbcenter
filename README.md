@@ -21,12 +21,12 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.
 **Any OS, with pipx**
 
 ```sh
-pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
+pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/tags/v1.2.0.tar.gz"
 ```
 
-Needs Python 3.9+ and git. The installers use `pipx`, then `uv`, then a private virtualenv; they
-never need sudo or admin rights and do not edit your shell profile. They install the `main`
-branch: PlumbCenter has no tagged release yet (pin one later with `PLUMBCENTER_REF` or `-Ref`).
+Needs Python 3.11+ and git. The installers use `pipx`, then `uv`, then a private virtualenv; they
+never need sudo or admin rights and do not edit your shell profile. They install the `v1.2.0`
+release (`PLUMBCENTER_REF` or `-Ref` picks another tag, or `main`).
 
 ## First run
 
@@ -66,6 +66,7 @@ plumbcenter skill install                             # the Claude Code skill (~
 `plumbcenter mcp setup` alone shows what each client needs and changes nothing; `--print` shows
 the JSON without writing. Apps that are not installed or do not answer are listed as skipped.
 For Claude.ai or Claude Desktop, zip the folder that holds the SKILL.md `plumbcenter skill path` prints, and upload it.
+The Windows exe works the same way: `PlumbCenter.exe mcp setup --client cursor`, `PlumbCenter.exe skill path`.
 
 Tools (read-only): `list_apps` (the 7 apps, installed or not, with a one-line purpose) and
 `app_status` (installed, running, update state and the command to run next, like `status`).
@@ -90,10 +91,12 @@ attached to the first GitHub release.
 
 ![Apps page](docs/screenshots/apps-dark.png)
 
-Version 1.2.0 (prepared, not yet released; no PlumbCenter version has been tagged yet). Python 3.9+. The hub UI is PySide6. Provider API keys go in the OS keyring
+Version 1.2.0 (prepared, not yet released; no PlumbCenter version has been tagged yet). Python 3.11+. The hub UI is PySide6. Provider API keys go in the OS keyring
 (service `plumbnote`, username = the provider id, as PlumbDoctor and PlumbStudio read it; on
 Windows without a keyring, a per-user DPAPI file `secrets/<id>.bin`). Keys are never written to
-`providers.json`, logs, or the screen.
+`providers.json`, logs, or the screen. On Linux with no keyring backend, `providers set-key` refuses
+and says so: install and unlock a Secret Service keyring (gnome-keyring or KWallet). There is no
+plain-file fallback; the `keyrings.alt` package adds one if you accept that risk.
 
 `plumbcenter-gui` is the windowed entry point. Apps are git checkouts in `~/.plumbnote/apps`
 (when you run PlumbCenter from a clone of this repo: the clone's sibling folders, e.g.
@@ -202,8 +205,9 @@ See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format
 - A **system tray** icon offers quick launch for installed apps when the OS has a tray.
 
 Releases: no PlumbCenter release has been published yet. When the maintainer pushes a `vX.Y.Z` tag,
-the `Release` workflow builds the Windows exe and publishes it with a `.sha256` file. See
-[CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+the `Release` workflow builds the Windows exe and publishes it with a `.sha256` file, and builds an
+unsigned MSIX for Microsoft Store submission ([docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md)).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Screenshots
 
@@ -213,7 +217,10 @@ uses a throwaway demo workspace, so no user name or local path appears in the im
 ## Build
 
 `packaging/build.ps1` makes a one-folder windowed app in `dist/PlumbCenter/`, zips it, and prints the
-SHA256. It then launches the exe once with `--smoke-test` and checks the version metadata.
+SHA256. It then launches the exe once with `--smoke-test`, checks the version metadata, and checks that
+`PlumbCenter.exe mcp` answers an MCP `initialize` and `PlumbCenter.exe skill path` finds the skill.
+The bundle carries `licenses/` with the LGPL-3.0 text for Qt/PySide6 and `THIRD_PARTY_NOTICES.txt`.
+`python packaging/make_msix.py` then wraps it into an unsigned `.msix` (Windows SDK needed).
 
 ## Tests
 

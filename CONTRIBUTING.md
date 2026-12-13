@@ -38,6 +38,9 @@ temporary `PLUMBNOTE_HOME`.
 3. Merge via PR, then tag the merge commit: `git tag v1.2.3 && git push origin v1.2.3`.
 4. The `Release` workflow checks the tag against the package version, runs the tests, builds the exe,
    smoke-tests it, and publishes `PlumbCenter-<version>-win64.zip` and its `.sha256` to a GitHub Release.
+   It also uploads an unsigned MSIX as the `plumbcenter-msix` workflow artifact for the Microsoft Store
+   (`docs/MICROSOFT_STORE.md`). When it succeeds, `publish.yml` publishes the package to PyPI with
+   trusted publishing (the PyPI trusted publisher must be set up once).
 5. Work through `docs/RELEASE-CHECKLIST.md` for the manual checks (high-DPI, screen reader, clean profile).
 
 You can build locally with `packaging/build.ps1` (add `-SkipSmoke` to skip the launch test).

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,17 +7,20 @@ name = "plumbcenter"
 version = "1.2.0"
 description = "Native desktop hub for the Plumbnote open-source apps."
 readme = "README.md"
-license = {text = "MIT"}
-requires-python = ">=3.9"
-authors = [{name = "Plumbnote"}]
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{name = "Nikolas Stepan / Plumbnote"}]
 keywords = ["plumbnote", "desktop", "pyside6"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: X11 Applications :: Qt",
     "Environment :: Win32 (MS Windows)",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
     "PySide6-Essentials>=6.6",
