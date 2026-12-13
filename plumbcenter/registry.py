@@ -29,6 +29,7 @@ class Action:
     url_pattern: Optional[str] = None   # regex for the public URL shown in status/UI
     launch_pattern: Optional[str] = None  # regex for a private launch link (may hold a token); only used by `open`, never shown
     requires: Tuple[str, ...] = ()      # executables that must be on PATH
+    console: bool = False               # opens in its own terminal window (command-line apps)
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,13 @@ def _demo() -> Action:
     return Action("demo", "Run demo", "run", ("{python}", "demo/run.py"), requires=("python",))
 
 
+def _terminal(module: str) -> Action:
+    """A command-line app has no window: open a terminal with its help, ready for the next command."""
+    # shortcut: uses cmd.exe, so Windows only; add a POSIX terminal if the GUI ships for macOS/Linux.
+    return Action("terminal", "Open in terminal", "serve", ("cmd", "/k", "{python}", "-m", module, "--help"),
+                  requires=("python",), console=True)
+
+
 def _gui(module: str) -> Action:
     """Launch the app's desktop window as a tracked process (Stop / Logs work on it)."""
     return Action("app", "Launch", "serve", ("{python}", "-m", module), requires=("python",))
@@ -76,7 +84,7 @@ REGISTRY: Tuple[AppSpec, ...] = (
             # The PlumbCheck demo exits 1 on purpose (it demonstrates caught regressions).
             Action("demo", "Run demo", "run", ("node", "bin/plumbcheck.js", "demo"),
                    ok_exit_codes=(0, 1), requires=("node",)),
-            Action("studio", "Start Studio", "serve", ("node", "bin/plumbcheck.js", "studio"),
+            Action("studio", "Launch", "serve", ("node", "bin/plumbcheck.js", "studio"),
                    url_pattern=r"https?://(?:127\.0\.0\.1|localhost):\d+",
                    launch_pattern=r"https?://(?:127\.0\.0\.1|localhost):\d+/#auth=[0-9a-fA-F]+",
                    requires=("node",)),
@@ -84,8 +92,9 @@ REGISTRY: Tuple[AppSpec, ...] = (
     ),
     AppSpec("plumbcode", "PlumbCode", "Hand a coding task between AI subscriptions in one Git workspace.",
             "beta", ("plumbcode",),
-            actions=(Action("demo", "Run demo", "run", ("{python}", "-m", "plumbcode", "demo"),
-                            requires=("python",)),)),
+            actions=(_terminal("plumbcode"),
+                     Action("demo", "Run demo", "run", ("{python}", "-m", "plumbcode", "demo"),
+                            requires=("python",)))),
     AppSpec("plumbdoctor", "PlumbDoctor", "Failure diagnosis for automation workflows.",
             "released", ("plumbdoctor",), extras="gui,ai",
             actions=(_gui("plumbdoctor.gui.app"), _demo())),
@@ -101,7 +110,8 @@ REGISTRY: Tuple[AppSpec, ...] = (
     # A CLI and MCP stdio server, no window: "tools" lists the demo fixture's tool definitions.
     AppSpec("plumbbridge", "PlumbBridge", "OpenAPI operations as agent tools (local MCP server).",
             "preview", ("plumbbridge",), uses_providers=False,
-            actions=(Action("tools", "List demo tools", "run",
+            actions=(_terminal("plumbbridge"),
+                     Action("tools", "List demo tools", "run",
                             ("{python}", "-m", "plumbbridge", "tools", "demo/fixture.json"),
                             requires=("python",)),
                      _demo())),

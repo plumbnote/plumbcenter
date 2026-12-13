@@ -14,6 +14,7 @@ from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from . import __version__, discovery
 from .registry import REGISTRY, get_app
+from .proc import NO_WINDOW
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 APP_IDS = [a.id for a in REGISTRY]
@@ -320,7 +321,7 @@ def _answers_initialize(python: str, module: str) -> bool:
                           "clientInfo": {"name": "plumbcenter", "version": __version__}}}
     try:
         out = subprocess.run([python, "-m", module, "mcp"], input=json.dumps(request).encode() + b"\n",
-                             cwd=str(Path.home()), capture_output=True, timeout=PROBE_TIMEOUT).stdout
+                             cwd=str(Path.home()), capture_output=True, timeout=PROBE_TIMEOUT, **NO_WINDOW).stdout
         reply = json.loads(out.splitlines()[0])
         return reply.get("id") == 1 and "protocolVersion" in reply.get("result", {})
     except (OSError, subprocess.SubprocessError, ValueError, IndexError, AttributeError, TypeError):

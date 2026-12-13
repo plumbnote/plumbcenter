@@ -15,9 +15,10 @@ import webbrowser
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import installer
+from . import discovery, installer
 from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
 from .discovery import _is_dirty, default_state_dir, hub_root, find_checkout
+from .proc import NO_WINDOW
 
 __all__ = ["RunnerError", "state_dir", "run_action", "start", "stop",
            "status", "open_app", "tail_log", "get_app", "setup_venv", "health", "restart"]
@@ -99,7 +100,7 @@ def _process_name(pid: int) -> Optional[str]:
     """Image name of a live process (Windows only), "" if there is none, None if the check failed."""
     try:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
-                             capture_output=True, text=True, timeout=10)
+                             capture_output=True, text=True, timeout=10, **NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
@@ -248,7 +249,7 @@ def _check_python_version(python: str, checkout: Path) -> None:
     else:
         try:
             out = subprocess.run([python, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
-                                 capture_output=True, text=True, timeout=30)
+                                 capture_output=True, text=True, timeout=30, **NO_WINDOW)
             have = tuple(int(x) for x in out.stdout.strip().split("."))
         except (OSError, subprocess.SubprocessError, ValueError):
             return   # cannot tell: let the app report its own error
@@ -288,7 +289,7 @@ def _child_env(checkout: Optional[Path] = None) -> dict:
 def _kill_tree(pid: int) -> None:
     """Kill a process and its children (a venv python.exe on Windows is a launcher)."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30, **NO_WINDOW)
         return
     import signal
     for kill in (os.killpg, os.kill):   # the group first; the process alone if it has none
@@ -308,7 +309,7 @@ def run_action(app_id, action_name, root=None, timeout=120):
     proc = subprocess.Popen(
         argv, cwd=str(checkout), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
         encoding="utf-8", errors="replace", shell=False, env=_child_env(checkout),
-        start_new_session=(os.name != "nt"),
+        start_new_session=(os.name != "nt"), **NO_WINDOW
     )
     try:
         out, err = proc.communicate(timeout=timeout)
@@ -331,11 +332,43 @@ def run_action(app_id, action_name, root=None, timeout=120):
     }
 
 
+def _installed_argv(app: AppSpec, action, checkout: Optional[Path]) -> Optional[List[str]]:
+    """argv for an install outside the workspace, or None to run the checkout.
+
+    A desktop build always wins: it is what the user installed to use. A pip/pipx/venv script
+    is used only when there is no checkout.
+    """
+    path = discovery.find_installed(app)
+    if path is None:
+        return None
+    kind = discovery.launcher_kind(app, path)
+    if kind != "desktop" and checkout is not None:
+        return None
+    if action.console:
+        if kind != "cli":
+            return None
+        shell = shutil.which("cmd")
+        if shell is None:
+            raise RunnerError("Opening a terminal needs Windows (cmd.exe).")
+        return [shell, "/k", str(path), "--help"]
+    if kind == "cli":
+        if checkout is not None:
+            return None
+        raise RunnerError(f"{app.name} is installed as a command-line tool only ({path}). "
+                          f"Run `{app.id} --help` in a terminal, or reinstall it with its desktop app.")
+    return [str(path)]
+
+
 def start(app_id, action_name, root=None):
     app = _require_app(app_id)
-    checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "serve")
-    argv = _build_argv(action, checkout)
+    checkout = find_checkout(app, Path(root) if root is not None else hub_root())
+    argv = _installed_argv(app, action, checkout)
+    if argv is None:
+        checkout = _check_installed(app, root)
+        argv = _build_argv(action, checkout)
+    else:
+        checkout = Path.home()   # an installed app runs from the user's home, not a checkout
     with _procs_lock():
         return _start_locked(app, action, checkout, argv)
 
@@ -361,11 +394,17 @@ def _start_locked(app, action, checkout, argv):
     log_path.write_text("", encoding="utf-8")
 
     env = _child_env(checkout)
+    console = action.console and os.name == "nt"
     with open(log_path, "ab") as lf:
-        detach = ({"creationflags": 0x00000200 | 0x00000008 | 0x08000000}   # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
-                  if os.name == "nt" else {"start_new_session": True})
-        proc = subprocess.Popen(argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, shell=False, env=env, **detach)
+        if console:   # NEW_PROCESS_GROUP | NEW_CONSOLE: the user types into this window, so no log capture
+            detach = {"creationflags": 0x00000200 | 0x00000010}
+        elif os.name == "nt":   # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
+            detach = {"creationflags": 0x00000200 | 0x00000008 | 0x08000000}
+        else:
+            detach = {"start_new_session": True}
+        out = None if console else lf
+        proc = subprocess.Popen(argv, cwd=str(checkout), stdout=out, stderr=None if console else subprocess.STDOUT,
+                                stdin=None if console else subprocess.DEVNULL, shell=False, env=env, **detach)
 
     # A launch that dies at once (missing dependency, bad interpreter) must say why.
     try:
@@ -533,7 +572,7 @@ def setup_venv(app_id, root=None) -> dict:
 
     def _step(argv, timeout, what):
         proc = subprocess.run(argv, cwd=str(checkout), capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, shell=False, env=_child_env())
+                              errors="replace", timeout=timeout, shell=False, env=_child_env(), **NO_WINDOW)
         out = _output_tail((proc.stdout or "") + (proc.stderr or ""))
         if proc.returncode != 0:
             raise RunnerError(out.strip() or f"{what} failed")
@@ -592,6 +631,9 @@ def health(app_id, root=None) -> dict:
     workspace = Path(root) if root is not None else hub_root()
     checkout = find_checkout(app, workspace)
     if checkout is None:
+        installed = discovery.find_installed(app)
+        if installed is not None:
+            return {"state": "ok", "reasons": [f"installed outside PlumbCenter: {installed}"]}
         return {"state": "missing", "reasons": ["not installed"]}
 
     warnings = []

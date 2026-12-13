@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Changed
-- New look built on the shared Plumbnote design system (`plumbnote-common` 0.2.0): bundled Inter and
+- New look built on the shared Plumbnote design system (`plumbnote-common` 0.2.1): bundled Inter and
   JetBrains Mono fonts, Lucide icons, quieter cards with one action row, and soft status badges that pass
   WCAG AA in both themes. Below 860 px the apps grid uses one column, so buttons no longer get cut off.
 - Clear empty, loading and error states: cards say "Checking the workspace" until the first scan

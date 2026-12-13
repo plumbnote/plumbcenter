@@ -189,7 +189,7 @@ def _resolve(args, kind: str):
         return _fail(unknown_app_message(args.app), code=2)
     name = args.action
     if not name:
-        candidates = [a for a in app.actions if a.kind == kind]
+        candidates = [a for a in app.actions if a.kind == kind and not a.console]   # never open a terminal from one
         if not candidates:
             return _fail(f"{app.id} has no '{kind}' action", code=2)
         name = candidates[0].name
