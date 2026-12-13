@@ -207,9 +207,9 @@ two limits are noted on the probe result.
 | PlumbDoctor | yes (`app` window, `demo`) | yes: default provider and key from keyring service `plumbnote` |
 | PlumbStudio | yes (`app` window, `demo`) | yes |
 | PlumbGate | yes (`app` window, `demo`) | metadata only, never keys |
-| PlumbCode | yes (`demo`; it is a CLI, there is no window) | yes (`plumbcode wizard`) |
+| PlumbCode | yes (`app`: its terminal UI in a console window, needs the `tui` extra that Set up installs; `terminal`, `demo`) | yes (`plumbcode wizard`) |
 | PlumbScout | yes (`app` window, `demo`) | not yet |
-| PlumbBridge | yes (`tools`, `demo`; it is a CLI and MCP stdio server, there is no window) | not applicable |
+| PlumbBridge | yes (`app`: its terminal UI on the bundled sample, `tui` extra; `terminal`, `tools`, `demo`) | not applicable |
 
 See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format.
 
