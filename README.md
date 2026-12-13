@@ -47,6 +47,33 @@ plumbdoctor  not-installed  plumbcenter install plumbdoctor
 nothing installed yet. Try one: plumbcenter install plumbdoctor, then plumbcenter run plumbdoctor demo
 ```
 
+## Use it from Claude, Cursor, VS Code or your terminal agent
+
+PlumbCenter is also a local MCP server (stdio, no account, no network). One command connects it,
+and with `--all` every installed Plumb app that has its own `mcp` command:
+
+```sh
+plumbcenter mcp setup --client claude-desktop --all   # writes Claude Desktop's config (keeps a .bak)
+plumbcenter mcp setup --client cursor --all           # writes ~/.cursor/mcp.json
+plumbcenter mcp setup --client vscode --all           # prints the .vscode/mcp.json snippet
+plumbcenter mcp setup --client claude-code --all      # prints the `claude mcp add` commands
+plumbcenter mcp setup --client codex --all            # prints the `codex mcp add` commands
+plumbcenter mcp setup --client gemini --all           # writes ~/.gemini/settings.json (Gemini CLI)
+plumbcenter mcp setup --client opencode --all         # prints the `opencode mcp add` commands
+plumbcenter skill install                             # the Claude Code skill (~/.claude/skills)
+```
+
+`plumbcenter mcp setup` alone shows what each client needs and changes nothing; `--print` shows
+the JSON without writing. Apps that are not installed or do not answer are listed as skipped.
+For Claude.ai or Claude Desktop, zip the folder that holds the SKILL.md `plumbcenter skill path` prints, and upload it.
+
+Tools (read-only): `list_apps` (the 7 apps, installed or not, with a one-line purpose) and
+`app_status` (installed, running, update state and the command to run next, like `status`).
+Nothing installs, updates, removes, runs apps or touches keys through MCP.
+
+ChatGPT and Grok only connect to MCP servers on the internet, which PlumbCenter does not offer;
+there is no Grok CLI client to set up either.
+
 ## Next steps
 
 ```sh
@@ -99,6 +126,8 @@ launch and Set up stop with a message saying which version is needed.
 | `plumbcenter providers set-key <provider>` | Save an API key from a hidden prompt or piped stdin (never an argument) |
 | `plumbcenter providers set-default <app> <provider\|none>` | Per-app default provider |
 | `plumbcenter diagnostics [file.json\|file.zip]` | Write a redacted diagnostics bundle |
+| `plumbcenter mcp` / `mcp setup [--client <c>] [--all] [--print]` | Run the read-only MCP server (stdio), or connect a client (see "Use it from Claude, Cursor, VS Code or your terminal agent") |
+| `plumbcenter skill install` / `skill path` | Copy the packaged Claude skill to `~/.claude/skills/plumbcenter/`, or print where it is |
 
 ## Exit codes
 
@@ -204,6 +233,7 @@ sentinel `sk-test-SENTINEL`.
 - Installing an app means running its code. The hub fetches it over HTTPS from the official repository; it does not verify commit or tag signatures. The GUI asks before Install and before Set up.
 - **Set up** trusts the app and its dependencies: it runs `pip install -e .` in `<app>/.venv` (or `-r requirements.txt`), which resolves unpinned packages from PyPI and runs their build scripts, and `npm ci` for a Node app. `--ignore-scripts` only skips npm install scripts; the app's own code still runs when you launch it.
 - API keys are entered in the GUI or through `providers set-key` (prompt or stdin). They are never accepted as command-line arguments and are not passed to the apps the hub starts; each app reads the OS keyring itself.
+- `mcp setup` only adds its own entries to a client config: it keeps every other key and server, writes a `.bak` first, and changes nothing when the file is not valid JSON. To find which apps support MCP, `--all` starts each installed app's `mcp` server once and sends `initialize` (20 s limit).
 - The hub opens no network listener. Long-running apps you start (for example PlumbCheck Studio) are separate processes that choose their own port.
 - Logs can hold private launch links (PlumbCheck Studio prints a session token). The log viewer shows raw output, so do not share screenshots or copies of logs.
 
