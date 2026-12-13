@@ -137,6 +137,9 @@ def _process_created(pid: int) -> Optional[str]:
         return None
 
 
+_WINDOWS_CHECKS = 3
+
+
 def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> Optional[bool]:
     """True if `pid` is our still-running process, False if it is gone, None if the check failed
     (keep the record then). `exe` (basename) and `created` (the creation time recorded at start)
@@ -148,10 +151,17 @@ def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> 
         if now is not None and now != created:
             return False
     if os.name == "nt":
-        name = _process_name(int(pid))
-        if name is None:
-            return None
-        return bool(name) and (not exe or name == exe.lower())
+        # One tasklist miss is not proof: a running app is forgotten only after 3 failed checks in a row.
+        alive = None
+        for attempt in range(_WINDOWS_CHECKS):
+            if attempt:
+                time.sleep(0.2)
+            name = _process_name(int(pid))
+            if name is not None:
+                alive = bool(name) and (not exe or name == exe.lower())
+                if alive:
+                    return True
+        return alive
     child = _children.get(int(pid))
     if child is not None:
         if child.poll() is not None:
@@ -587,8 +597,10 @@ def health(app_id, root=None) -> dict:
     warnings = []
     errors = []
     try:   # the card must not say "Healthy" for a folder Launch will refuse to run
-        if installer.origin_problem(app, checkout):
-            errors.append("not a checkout of the official repository")
+        problem = installer.origin_problem(app, checkout)
+        if problem:
+            errors.append("origin is the address from before the rename" if "before the rename" in problem
+                          else "not a checkout of the official repository")
     except installer.InstallError as exc:
         errors.append(str(exc))
     dirty = _is_dirty(checkout)
@@ -627,7 +639,7 @@ def tail_log(app_id, action_name, lines=50):
     return "\n".join(content.splitlines()[-lines:])
 
 
-_LOG_WINDOW = 256 * 1024   # the GUI polls logs on its thread: a huge log must not freeze it
+_LOG_WINDOW = 2 * 1024 * 1024   # the GUI polls logs on its thread: a huge log must not freeze it
 
 
 def _read_log(path, from_end: bool = False) -> str:

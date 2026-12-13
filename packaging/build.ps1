@@ -19,6 +19,7 @@ if (-not (Test-Path -LiteralPath $icon)) { throw "Missing icon: $icon" }
     --version-file (Join-Path $Root "packaging\version_info.txt") `
     --paths $Root `
     --collect-submodules plumbcenter `
+    --collect-data plumbcenter `
     --collect-all PySide6 `
     --hidden-import keyring.backends.Windows `
     (Join-Path $Root "packaging\launch_gui.py")

@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($env:PLUMBCENTER_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
 $Repo = if ($env:PLUMBCENTER_REPO) { $env:PLUMBCENTER_REPO } else { 'plumbnote/plumbcenter' }
-if (-not $Ref) { $Ref = 'main' }
+if (-not $Ref) { $Ref = 'v1.2.0' }   # the release; -Ref main for the development branch
 $AssetUrl = if ($env:PLUMBCENTER_ARCHIVE_URL) {
     $env:PLUMBCENTER_ARCHIVE_URL
 } else {
@@ -66,7 +66,7 @@ if (-not $Python) {
     foreach ($candidate in @('python', 'python3', 'py')) {
         $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
         if ($cmd) {
-            & $cmd.Source -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)'
+            & $cmd.Source -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
             if ($LASTEXITCODE -eq 0) {
                 $Python = $cmd.Source
                 break
@@ -75,7 +75,7 @@ if (-not $Python) {
     }
 }
 if (-not $Python) {
-    throw 'Python 3.9 or newer is required (https://www.python.org/downloads/)'
+    throw 'Python 3.11 or newer is required (https://www.python.org/downloads/)'
 }
 
 $Base = if ($InstallDir) { $InstallDir } else { Join-Path $env:LOCALAPPDATA 'PlumbCenter' }

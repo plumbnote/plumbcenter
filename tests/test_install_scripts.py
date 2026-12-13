@@ -138,7 +138,7 @@ def test_files_exist_and_readme_puts_one_liners_first():
     assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh" in top
     assert top.index("## Install") < top.index("## First run") < top.index("## Next steps")
     assert "plumbcenter status" in top[top.index("## First run"):]
-    assert "pipx" in top and "no tagged release" in top   # no Releases claim before a release exists
+    assert "pipx" in top and "archive/refs/tags/v1.2.0.tar.gz" in top   # installs the release, not main
 
 
 @pytest.mark.skipif(_posix_shell() is None, reason="no POSIX shell on this machine")
@@ -218,9 +218,15 @@ def test_installers_never_use_sudo_or_pipe_remote_to_a_shell():
 
 
 def test_python_requirement_is_documented():
-    assert "3.9" in SH.read_text(encoding="utf-8")
-    assert "3.9" in PS1.read_text(encoding="utf-8")
-    assert sys.version_info >= (3, 9)
+    assert "Python 3.11 or newer" in SH.read_text(encoding="utf-8")
+    assert "Python 3.11 or newer" in PS1.read_text(encoding="utf-8")
+    assert sys.version_info >= (3, 11)
+
+
+def test_installers_default_to_the_release_tag_of_this_version():
+    from plumbcenter import __version__
+    assert f'REF="${{PLUMBCENTER_REF:-v{__version__}}}"' in SH.read_text(encoding="utf-8")
+    assert f"$Ref = 'v{__version__}'" in PS1.read_text(encoding="utf-8")
 
 
 def test_ref_override_builds_a_url_that_works_for_tags_too():

@@ -53,9 +53,11 @@ def test_update_refuses_a_checkout_whose_origin_is_not_official(local_remote, mo
         installer.update("plumbdoctor", local_remote)
 
 
-def test_update_accepts_the_pre_rename_origin():
+def test_only_the_plumbnote_repository_is_an_official_origin():
     app = next(a for a in REGISTRY if a.id == "plumbdoctor")
-    assert installer._is_official_origin(app, "https://github.com/stepan4002/plumbdoctor.git")
+    old = f"https://github.com/{installer._PRE_RENAME_OWNER}/plumbdoctor.git"
+    assert not installer._is_official_origin(app, old)     # the old account is unregistered: never trusted
+    assert installer._is_pre_rename_origin(app, old)
     assert installer._is_official_origin(app, "git@github.com:plumbnote/plumbdoctor.git")
     assert not installer._is_official_origin(app, "https://github.com/evil/plumbdoctor.git")
     assert not installer._is_official_origin(app, "https://github.com/plumbnote/plumbdoctor.evil.example/x")
@@ -347,10 +349,12 @@ def test_update_ignores_a_branch_upstream_that_is_not_origin(local_remote, tmp_p
     assert installer.update("plumbdoctor", local_remote)["action"] == "up-to-date"
 
 
-def test_legacy_origin_is_exact_repositories_not_a_whole_account():
+def test_pre_rename_origin_is_exact_repositories_not_a_whole_account():
     app = next(a for a in REGISTRY if a.id == "plumbdoctor")
-    assert not installer._is_official_origin(app, "https://github.com/stepan4002/anything-else.git")
-    assert not installer._is_official_origin(app, "https://github.com/stepan4002/plumbscout.git")
+    old = f"https://github.com/{installer._PRE_RENAME_OWNER}"
+    assert not installer._is_pre_rename_origin(app, f"{old}/anything-else.git")
+    assert not installer._is_pre_rename_origin(app, f"{old}/plumbscout.git")
+    assert not installer._is_official_origin(app, f"{old}/plumbdoctor.git")
 
 
 @pytest.mark.parametrize("text", [
@@ -406,5 +410,6 @@ def test_set_key_refuses_when_the_machine_has_no_credential_store(tmp_path, monk
     assert cli.main(["providers", "set-key", "openai"]) == 3
     err = capsys.readouterr().err
     assert "no OS credential store" in err and "sk-test" not in err
+    assert "Secret Service" in err and "keyrings.alt" in err
     saved = tmp_path / "providers.json"
     assert not saved.exists() or '"secret"' not in saved.read_text(encoding="utf-8")

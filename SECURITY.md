@@ -2,15 +2,14 @@
 
 ## Supported versions
 
-Security fixes go to the latest released version of PlumbCenter. No version has been released yet, so
-today that means the `main` branch.
+Only the latest release of PlumbCenter gets security fixes.
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem. Use GitHub's private reporting:
-**Security → Report a vulnerability** on <https://github.com/plumbnote/plumbcenter/security/advisories/new>.
+Please do not open a public issue. Report it privately with GitHub private vulnerability reporting:
+<https://github.com/plumbnote/plumbcenter/security/advisories/new>
 
-Include the version, what you did, and what you expected. Expect an acknowledgement within a few days.
+Include the version, what you did, and what you expected. You will get a first reply within 7 days.
 Please give us a reasonable time to fix the issue before you disclose it.
 
 ## What PlumbCenter does with sensitive data
@@ -25,10 +24,10 @@ Please give us a reasonable time to fix the issue before you disclose it.
   GitHub release tag (the default branch when it has none). Run, start and Set up refuse a checkout whose
   `origin` is not the official repository. `update` also refuses a branch that tracks another remote, and
   fast-forwards only (to the release tag, or `origin/<branch>`). Commit and tag signatures are not verified,
-  and Set up installs unpinned dependencies from PyPI: installing an app means trusting it. Checkouts cloned before the organisation rename may still have
-  `github.com/stepan4002/<app>` as origin; those exact repositories (one per Plumbnote app) are accepted. Running them trusts
-  the code already on disk; `update` first points `origin` at `github.com/plumbnote/<app>`, because the old
-  account name is no longer registered and anyone could claim it.
+  and Set up installs unpinned dependencies from PyPI: installing an app means trusting it. A checkout cloned before the move to the
+  `plumbnote` organisation still has the old personal account as origin. That account is no longer registered
+  and anyone could claim it, so such a checkout is never trusted or fetched from: run, start and Set up refuse
+  it, and `update` first points `origin` at `github.com/plumbnote/<app>`, then fetches from there.
 - **Downloads are never run.** The updater saves a release asset to the hub's downloads folder only when the
   release publishes a SHA-256 (GitHub's digest or a `.sha256` file) and the file matches it; on Windows it
   is marked as downloaded from the internet. This checks integrity, not authorship: whoever can publish a

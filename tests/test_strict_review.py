@@ -359,14 +359,24 @@ def test_update_all_exits_with_the_worst_failure(tmp_path, monkeypatch, capsys):
 # -- Pass 1 (overnight) hostile re-review --------------------------------------------------
 
 def test_update_moves_a_pre_rename_origin_to_the_official_repo_before_fetching(tmp_path, monkeypatch):
-    # github.com/stepan4002 is no longer a registered account: a fetch must never go there.
+    # The pre-rename account is no longer registered: a fetch must never go there.
     bare = _init_bare_remote(tmp_path, "plumbdoctor")
     monkeypatch.setattr(installer, "clone_url_for", lambda app: str(bare))
     root = tmp_path / "hub"
     installer.install("plumbdoctor", root)
     checkout = root / "plumbdoctor"
-    _git(checkout, "remote", "set-url", "origin", "https://github.com/stepan4002/plumbdoctor.git")
+    _git(checkout, "remote", "set-url", "origin", f"https://github.com/{installer._PRE_RENAME_OWNER}/plumbdoctor.git")
+    fetched_from = []
+    real_run_git = installer._run_git
+
+    def spy(path, args, timeout=30):
+        if args[:1] == ["fetch"]:
+            fetched_from.append(installer._try_git(path, ["remote", "get-url", "origin"]).stdout.strip())
+        return real_run_git(path, args, timeout)
+
+    monkeypatch.setattr(installer, "_run_git", spy)
     assert installer.update("plumbdoctor", root)["action"] == "up-to-date"   # fetched from `bare`, no network
+    assert fetched_from == [str(bare)]
     url = subprocess.run(["git", "-C", str(checkout), "remote", "get-url", "origin"],
                          capture_output=True, text=True).stdout.strip()
     assert url == str(bare)
@@ -376,6 +386,17 @@ def test_health_flags_a_foreign_checkout_that_launch_would_refuse(tmp_path):
     make_checkout(tmp_path / "hub" / "plumbgate", "plumbgate", origin="https://example.invalid/x.git")
     health = runner.health("plumbgate", root=tmp_path / "hub")
     assert health["state"] == "error" and "not a checkout of the official repository" in health["reasons"]
+
+
+def test_a_pre_rename_checkout_is_not_run_and_status_says_to_update(tmp_path):
+    from plumbcenter.nextstep import next_step
+    old = f"https://github.com/{installer._PRE_RENAME_OWNER}/plumbgate.git"
+    make_checkout(tmp_path / "hub" / "plumbgate", "plumbgate", origin=old)
+    health = runner.health("plumbgate", root=tmp_path / "hub")
+    assert health["state"] == "error" and health["reasons"] == ["origin is the address from before the rename"]
+    assert "plumbcenter update plumbgate" in next_step("plumbgate", True, health)["hint"]
+    with pytest.raises(runner.RunnerError, match="plumbcenter update plumbgate"):
+        runner.run_action("plumbgate", "demo", root=tmp_path / "hub")
 
 
 def test_health_flags_a_python_older_than_the_app_needs(tmp_path):

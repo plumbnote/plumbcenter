@@ -1,6 +1,7 @@
 name: Release
 
-# Builds the Windows exe when a version tag is pushed and publishes a GitHub Release.
+# Builds the Windows exe when a version tag is pushed and publishes a GitHub Release, plus an
+# unsigned MSIX workflow artifact for the Microsoft Store.
 # Tag format: v<major>.<minor>.<patch> (a suffix such as -rc1 publishes a pre-release).
 # The build job (tests, PyInstaller, third-party packages) only gets a read token; the
 # publish job gets the write token and runs nothing but `gh release create`.
@@ -48,6 +49,21 @@ jobs:
       - name: Build exe, smoke-test, zip
         shell: pwsh
         run: ./packaging/build.ps1
+
+      # Unsigned MSIX for Microsoft Store submission (the Store signs it); a workflow artifact,
+      # not a release asset. See docs/MICROSOFT_STORE.md.
+      - name: Build MSIX
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: python packaging/make_msix.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plumbcenter-msix
+          path: dist/PlumbCenter-*.msix
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
