@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -31,6 +31,30 @@ _TONES = {"update": "warning", "up-to-date": "success", "error": "danger", "ahea
 _LABELS = {"update": "Update available", "up-to-date": "Up to date", "error": "Check failed",
            "ahead": "Not a release",
            "no-release": "No release", "unknown": "Latest known"}
+
+
+def download_text(done: int, total: int) -> str:
+    """Button text while the release downloads (the PlumbCenter zip is about 90 MB)."""
+    mb = done / (1024 * 1024)
+    if total > 0:
+        return f"Downloading {min(100, done * 100 // total)}%"
+    return f"Downloading {mb:.0f} MB"
+
+
+class _Progress(QObject):
+    """Carries download progress from the worker thread to the row (queued across threads)."""
+    changed = Signal(str, int, int)
+
+
+def report_hub_update(toast: ToastManager, result: Optional[Dict[str, Any]]) -> None:
+    """At start: what the self-update helper did after the previous PlumbCenter quit."""
+    if not result:
+        return
+    version = result.get("version") or "the new version"
+    if result.get("ok"):
+        toast.success(f"PlumbCenter updated to {version}.")
+    else:
+        toast.error(f"Update to {version} failed: {result.get('reason') or 'unknown error'}. Nothing was changed.")
 
 
 class UpdateRow(QFrame):
@@ -124,6 +148,8 @@ class UpdatesPage(QWidget):
         self._queue: List[str] = []         # one update at a time: two git/pip runs must not overlap
         self._working: Optional[str] = None
         self._batch: Optional[Dict[str, List[str]]] = None   # Update all: names that passed / failed
+        self._progress = _Progress(self)
+        self._progress.changed.connect(self._on_progress)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 22, 24, 16)
@@ -307,8 +333,16 @@ class UpdatesPage(QWidget):
             self._working = None
             self._pump()
 
+        extra = {}
+        if app_id == updater.HUB_ID:   # a ~90 MB download: show how far it got, not just "Working..."
+            extra["progress"] = lambda done, total: self._progress.changed.emit(app_id, done, total)
         run_in_background(self._apply, app_id, root=self._workspace_root, on_success=_ok, on_error=_err,
-                          on_done=_done)
+                          on_done=_done, **extra)
+
+    def _on_progress(self, app_id: str, done: int, total: int) -> None:
+        row = self._rows.get(app_id)
+        if row is not None and app_id == self._working:
+            row.set_progress(download_text(done, total))
 
     def _finish_batch(self) -> None:
         batch, self._batch = self._batch, None

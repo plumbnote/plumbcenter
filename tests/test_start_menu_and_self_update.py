@@ -192,6 +192,9 @@ def test_self_update_stages_the_verified_build_and_starts_a_hidden_helper(tmp_pa
     assert (inst / "PlumbCenter.exe").read_bytes() == b"old"   # swapped only after this process exits
     assert argv[argv.index("-WaitPid") + 1] == "4242"
     assert argv[argv.index("-InstallDir") + 1] == str(inst)
+    # The helper must not work inside the folder it renames (1.3.1: it inherited the shortcut's cwd).
+    assert Path(kw["cwd"]) == inst.parent and not Path(kw["cwd"]).is_relative_to(inst)
+    assert argv[argv.index("-ResultFile") + 1] == str(tmp_path / "state" / selfupdate.RESULT_FILE)
     assert (tmp_path / "state" / "plumbcenter-update.ps1").read_text(encoding="utf-8") == selfupdate.HELPER_PS1
     if selfupdate.NO_WINDOW:   # Windows: the helper must never flash a console
         assert kw["creationflags"] & 0x08000000
@@ -208,12 +211,53 @@ def test_helper_swaps_the_folders_after_the_process_exits(tmp_path):
     done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
                            "-WaitPid", str(gone.pid), "-NewDir", str(new_dir),
                            "-StagingRoot", str(new_dir.parent), "-InstallDir", str(inst), "-Version", "9.0.0",
-                           "-UninstallKey", "HKCU:\\Software\\PlumbCenterHelperTest-none"],
-                          capture_output=True, text=True, timeout=120)
+                           "-UninstallKey", "HKCU:\\Software\\PlumbCenterHelperTest-none",
+                           "-ResultFile", str(tmp_path / selfupdate.RESULT_FILE)],
+                          capture_output=True, text=True, timeout=120, cwd=str(inst))   # the 1.3.1 trap
     assert done.returncode == 0, done.stdout + done.stderr
     assert (inst / "PlumbCenter.exe").read_bytes() == b"new"
     assert (inst / "uninstall.ps1").read_bytes() == b"keep me"
     assert sorted(p.name for p in inst.parent.iterdir()) == ["PlumbCenter"]
+    assert selfupdate.take_update_result(tmp_path) == {"ok": True, "version": "9.0.0", "reason": ""}
+
+
+@pytest.mark.skipif(not selfupdate.NO_WINDOW or not shutil.which("powershell"), reason="Windows PowerShell")
+def test_helper_reports_a_folder_kept_in_use_and_changes_nothing(tmp_path):
+    inst = _installed_hub(tmp_path)
+    new_dir = _touch(tmp_path / "Programs" / "PlumbCenter.new" / "PlumbCenter" / "PlumbCenter.exe", b"new").parent
+    helper = _touch(tmp_path / "helper.ps1", selfupdate.HELPER_PS1.encode("utf-8"))
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    blocker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=str(inst))
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper),
+                        "-WaitPid", str(gone.pid), "-NewDir", str(new_dir), "-StagingRoot", str(new_dir.parent),
+                        "-InstallDir", str(inst), "-Version", "9.0.0",
+                        "-UninstallKey", "HKCU:\\Software\\PlumbCenterHelperTest-none",
+                        "-ResultFile", str(tmp_path / selfupdate.RESULT_FILE)],
+                       capture_output=True, text=True, timeout=120)
+    finally:
+        blocker.kill()
+        blocker.wait()
+    res = selfupdate.take_update_result(tmp_path)
+    assert res["ok"] is False and "stayed in use" in res["reason"]
+    assert (inst / "PlumbCenter.exe").read_bytes() == b"old"
+    assert selfupdate.take_update_result(tmp_path) is None   # shown once
+
+
+def test_update_result_is_read_once_and_tolerates_junk(tmp_path):
+    assert selfupdate.take_update_result(tmp_path) is None
+    (tmp_path / selfupdate.RESULT_FILE).write_bytes(b"\xef\xbb\xbf" + b'{"ok": false, "version": "1.3.2", "reason": "x"}')
+    assert selfupdate.take_update_result(tmp_path)["version"] == "1.3.2"
+    assert not (tmp_path / selfupdate.RESULT_FILE).exists()
+    (tmp_path / selfupdate.RESULT_FILE).write_text("not json")
+    assert selfupdate.take_update_result(tmp_path) is None
+
+
+def test_installer_shortcut_does_not_start_inside_the_install_folder():
+    ps1 = (Path(__file__).resolve().parent.parent / "install.ps1").read_text(encoding="utf-8")
+    assert "$shortcut.WorkingDirectory = $InstallDir" not in ps1
+    assert "$shortcut.WorkingDirectory = $env:USERPROFILE" in ps1
 
 
 def test_self_update_needs_a_newer_release(tmp_path):

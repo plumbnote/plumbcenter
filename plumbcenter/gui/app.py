@@ -77,6 +77,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         window.enable_tray()   # no-op where the OS has no system tray
         if check_updates:
             QTimer.singleShot(0, window.updates_page.check)
+        from .. import selfupdate
+        from .pages.updates import report_hub_update
+        QTimer.singleShot(0, lambda: report_hub_update(window.toast, selfupdate.take_update_result()))
         if not minimized:
             from .guide_dialog import show_guide_on_first_run
             QTimer.singleShot(300, lambda: show_guide_on_first_run(window, settings))

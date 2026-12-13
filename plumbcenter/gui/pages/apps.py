@@ -286,11 +286,6 @@ class AppsPage(QWidget):
         self._relayout_cards()
 
     def _relayout_cards(self) -> None:
-        while self.grid_layout.count():
-            item = self.grid_layout.takeAt(0)
-            if item.widget() is not None:
-                item.widget().setParent(self.grid_host)
-
         query = self.search_input.text().strip().lower()
         visible_cards: List[AppCard] = []
 
@@ -319,8 +314,14 @@ class AppsPage(QWidget):
         key = (tuple(c.spec.id for c in visible_cards), cols)
         if key == self._layout_key:
             # Re-adding the cards re-parents and hides them for a moment; a click landing then is lost.
+            # The check must come before the grid is emptied: 1.3.1 emptied it first and left every
+            # card outside any layout, squashed at a stale size.
             return
         self._layout_key = key
+        while self.grid_layout.count():
+            item = self.grid_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().setParent(self.grid_host)
         self.grid_layout.setColumnStretch(1, 1 if cols == 2 else 0)
         for idx, card in enumerate(visible_cards):
             self.grid_layout.addWidget(card, idx // cols, idx % cols, Qt.AlignmentFlag.AlignTop)

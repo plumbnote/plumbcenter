@@ -9,6 +9,7 @@ PlumbCenter cannot rename its own folder while it runs: a small hidden PowerShel
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -34,13 +35,14 @@ def hub_install_dir() -> Optional[Path]:
 
 
 def stage_release(release: "updater.ReleaseInfo", asset: "updater.ReleaseAsset", install_dir: Path,
-                  exe_name: str, download=None) -> Path:
+                  exe_name: str, download=None, progress: Optional[Callable[[int, int], None]] = None) -> Path:
     """Download + verify ``asset``, unpack it next to ``install_dir``; returns the folder that
     holds ``exe_name``. Raises UpdaterError (checksum mismatch, bad zip) with nothing staged."""
     download = download or updater.download_asset
     install_dir = Path(install_dir)
     with tempfile.TemporaryDirectory(prefix="plumbcenter-update-") as tmp:
-        zip_path = Path(download(release, asset, tmp)["path"])   # raises on a checksum mismatch
+        extra = {"progress": progress} if progress else {}
+        zip_path = Path(download(release, asset, tmp, **extra)["path"])   # raises on a checksum mismatch
         staging = install_dir.with_name(install_dir.name + ".new")
         if staging.exists():
             shutil.rmtree(staging)
@@ -89,37 +91,73 @@ def swap_in(new_dir: Path, install_dir: Path) -> None:
 
 
 # Runs hidden after PlumbCenter exits. Arguments arrive as -File parameters, never as code.
-HELPER_PS1 = r"""param([int]$WaitPid, [string]$NewDir, [string]$StagingRoot, [string]$InstallDir, [string]$Version, [string]$UninstallKey)
+HELPER_PS1 = r"""param([int]$WaitPid, [string]$NewDir, [string]$StagingRoot, [string]$InstallDir, [string]$Version, [string]$UninstallKey, [string]$ResultFile)
 $ErrorActionPreference = 'Stop'
+# A process whose working folder is inside $InstallDir blocks renaming it: never be that process.
+# Set-Location moves only PowerShell's location; the process's own folder is CurrentDirectory.
+Set-Location -LiteralPath ([IO.Path]::GetTempPath())
+[Environment]::CurrentDirectory = [IO.Path]::GetTempPath()
+function Write-Result([bool]$Ok, [string]$Reason) {   # PlumbCenter shows it at its next start
+    if (-not $ResultFile) { return }
+    try { @{ ok = $Ok; version = $Version; reason = $Reason } | ConvertTo-Json | Set-Content -LiteralPath $ResultFile -Encoding UTF8 } catch { }
+}
 try { Wait-Process -Id $WaitPid -Timeout 120 -ErrorAction SilentlyContinue } catch { }
 $exe = Join-Path $InstallDir 'PlumbCenter.exe'
-if (Get-Process -Id $WaitPid -ErrorAction SilentlyContinue) { exit 1 }   # still running: change nothing
+if (Get-Process -Id $WaitPid -ErrorAction SilentlyContinue) {   # still running: change nothing
+    Write-Result $false "PlumbCenter did not close within 2 minutes"
+    Remove-Item -Recurse -Force $StagingRoot -ErrorAction SilentlyContinue
+    exit 1
+}
 $old = "$InstallDir.old"
 if (Test-Path $old) { Remove-Item -Recurse -Force $old }
 $keep = Join-Path $InstallDir 'uninstall.ps1'
 if (Test-Path $keep) { Copy-Item -Force $keep $NewDir }
 $moved = $false
+$why = ""
 for ($i = 0; $i -lt 20 -and -not $moved; $i++) {   # files can stay locked for a moment after exit
-    try { Rename-Item $InstallDir (Split-Path $old -Leaf); $moved = $true } catch { Start-Sleep -Milliseconds 500 }
+    try { Rename-Item $InstallDir (Split-Path $old -Leaf); $moved = $true } catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 500 }
 }
 if ($moved) {
     try {
         Move-Item -LiteralPath $NewDir -Destination $InstallDir   # same volume: a rename
         Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue
         if (Test-Path $UninstallKey) { Set-ItemProperty -Path $UninstallKey -Name DisplayVersion -Value $Version }
+        Write-Result $true ""
     } catch {
+        $why = $_.Exception.Message
         Rename-Item $old (Split-Path $InstallDir -Leaf)
+        Write-Result $false "the new version could not be moved into place ($why)"
     }
+} else {
+    Write-Result $false "$InstallDir stayed in use: a window, terminal or program has that folder open ($why)"
 }
 Remove-Item -Recurse -Force $StagingRoot -ErrorAction SilentlyContinue
-try { Start-Process -FilePath $exe } catch { }
+try { Start-Process -FilePath $exe -WorkingDirectory ([Environment]::GetFolderPath('UserProfile')) } catch { }
 """
+
+RESULT_FILE = "plumbcenter-update-result.json"
+
+
+def take_update_result(state: Optional[Path] = None) -> Optional[dict]:
+    """What the last self-update helper reported ({"ok", "version", "reason"}), once; None if none."""
+    if state is None:
+        from .runner import state_dir
+        state = state_dir()
+    path = Path(state) / RESULT_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))   # PowerShell 5.1 writes a BOM
+    except (OSError, ValueError):
+        return None
+    finally:
+        path.unlink(missing_ok=True)
+    return data if isinstance(data, dict) and "ok" in data else None
 
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 
 def start_hub_update(fetcher=None, install_dir: Optional[Path] = None, pid: Optional[int] = None,
-                     spawn: Callable = subprocess.Popen, download=None, state: Optional[Path] = None) -> dict:
+                     spawn: Callable = subprocess.Popen, download=None, state: Optional[Path] = None,
+                     progress: Optional[Callable[[int, int], None]] = None) -> dict:
     """Stage the latest PlumbCenter release and start the helper that swaps it in once this
     process exits. The caller must then quit. Raises UpdaterError when there is nothing to do."""
     install_dir = install_dir or hub_install_dir()
@@ -136,17 +174,22 @@ def start_hub_update(fetcher=None, install_dir: Optional[Path] = None, pid: Opti
     asset = updater.pick_asset(rel, prefer=("win64.zip", ".zip"))
     if asset is None or not asset.name.lower().endswith(".zip"):
         raise updater.UpdaterError(f"release {rel.tag} has no Windows zip")
-    new_dir = stage_release(rel, asset, Path(install_dir), HUB_EXE, download=download)
+    new_dir = stage_release(rel, asset, Path(install_dir), HUB_EXE, download=download, progress=progress)
     if state is None:
         from .runner import state_dir
         state = state_dir()
     state.mkdir(parents=True, exist_ok=True)
     helper = state / "plumbcenter-update.ps1"
     helper.write_text(HELPER_PS1, encoding="utf-8")
+    result = state / RESULT_FILE
+    result.unlink(missing_ok=True)
     spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(helper),
            "-WaitPid", str(pid or os.getpid()), "-NewDir", str(new_dir),
            "-StagingRoot", str(_staging_root(new_dir, Path(install_dir))), "-InstallDir", str(install_dir),
-           "-Version", rel.version, "-UninstallKey", f"{_UNINSTALL_KEY}\\PlumbCenter"],
+           "-Version", rel.version, "-UninstallKey", f"{_UNINSTALL_KEY}\\PlumbCenter", "-ResultFile", str(result)],
+          # The Start Menu shortcut starts PlumbCenter inside its install folder; a helper that inherited
+          # that working folder kept it in use, so the swap never happened (1.3.0 -> 1.3.1).
+          cwd=str(Path(install_dir).parent),
           close_fds=True,
           **({"creationflags": NO_WINDOW["creationflags"] | CREATE_NEW_PROCESS_GROUP} if NO_WINDOW else {}))
     return {"ok": True, "app": updater.HUB_ID, "action": "restarting", "tag": rel.tag, "path": str(install_dir)}

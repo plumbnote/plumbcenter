@@ -172,7 +172,9 @@ try {
         New-Item -ItemType Directory -Force (Split-Path $StartMenuLink -Parent) | Out-Null
         $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($StartMenuLink)
         $shortcut.TargetPath = $exe
-        $shortcut.WorkingDirectory = $InstallDir
+        # Not $InstallDir: a process working inside that folder keeps it in use, so the next update
+        # could not rename it.
+        $shortcut.WorkingDirectory = $env:USERPROFILE
         $shortcut.IconLocation = "$exe,0"
         $shortcut.Description = "PlumbCenter - install, launch and update the Plumbnote apps"
         $shortcut.Save()
