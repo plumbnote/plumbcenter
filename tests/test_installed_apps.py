@@ -28,7 +28,7 @@ def test_finds_each_installer_layout(local):
     code = _touch(local / "plumbcode" / "venv" / "Scripts" / "plumbcode.exe")
     assert real_find_installed(get_app("plumbgate")) == gate
     assert real_find_installed(get_app("plumbcheck")) == check
-    assert real_find_installed(get_app("plumbcode")) == code
+    assert real_find_installed(get_app("plumbcode")).samefile(code)   # macOS: case-insensitive, either spelling
     assert real_find_installed(get_app("plumbbridge")) is None
 
 
