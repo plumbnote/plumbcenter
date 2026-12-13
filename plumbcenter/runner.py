@@ -15,7 +15,7 @@ import webbrowser
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import installer
+from . import discovery, installer
 from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
 from .discovery import _is_dirty, default_state_dir, hub_root, find_checkout
 from .proc import NO_WINDOW
@@ -332,11 +332,43 @@ def run_action(app_id, action_name, root=None, timeout=120):
     }
 
 
+def _installed_argv(app: AppSpec, action, checkout: Optional[Path]) -> Optional[List[str]]:
+    """argv for an install outside the workspace, or None to run the checkout.
+
+    A desktop build always wins: it is what the user installed to use. A pip/pipx/venv script
+    is used only when there is no checkout.
+    """
+    path = discovery.find_installed(app)
+    if path is None:
+        return None
+    kind = discovery.launcher_kind(app, path)
+    if kind != "desktop" and checkout is not None:
+        return None
+    if action.console:
+        if kind != "cli":
+            return None
+        shell = shutil.which("cmd")
+        if shell is None:
+            raise RunnerError("Opening a terminal needs Windows (cmd.exe).")
+        return [shell, "/k", str(path), "--help"]
+    if kind == "cli":
+        if checkout is not None:
+            return None
+        raise RunnerError(f"{app.name} is installed as a command-line tool only ({path}). "
+                          f"Run `{app.id} --help` in a terminal, or reinstall it with its desktop app.")
+    return [str(path)]
+
+
 def start(app_id, action_name, root=None):
     app = _require_app(app_id)
-    checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "serve")
-    argv = _build_argv(action, checkout)
+    checkout = find_checkout(app, Path(root) if root is not None else hub_root())
+    argv = _installed_argv(app, action, checkout)
+    if argv is None:
+        checkout = _check_installed(app, root)
+        argv = _build_argv(action, checkout)
+    else:
+        checkout = Path.home()   # an installed app runs from the user's home, not a checkout
     with _procs_lock():
         return _start_locked(app, action, checkout, argv)
 
@@ -362,11 +394,17 @@ def _start_locked(app, action, checkout, argv):
     log_path.write_text("", encoding="utf-8")
 
     env = _child_env(checkout)
+    console = action.console and os.name == "nt"
     with open(log_path, "ab") as lf:
-        detach = ({"creationflags": 0x00000200 | 0x00000008 | 0x08000000}   # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
-                  if os.name == "nt" else {"start_new_session": True})
-        proc = subprocess.Popen(argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, shell=False, env=env, **detach)
+        if console:   # NEW_PROCESS_GROUP | NEW_CONSOLE: the user types into this window, so no log capture
+            detach = {"creationflags": 0x00000200 | 0x00000010}
+        elif os.name == "nt":   # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
+            detach = {"creationflags": 0x00000200 | 0x00000008 | 0x08000000}
+        else:
+            detach = {"start_new_session": True}
+        out = None if console else lf
+        proc = subprocess.Popen(argv, cwd=str(checkout), stdout=out, stderr=None if console else subprocess.STDOUT,
+                                stdin=None if console else subprocess.DEVNULL, shell=False, env=env, **detach)
 
     # A launch that dies at once (missing dependency, bad interpreter) must say why.
     try:
@@ -593,6 +631,9 @@ def health(app_id, root=None) -> dict:
     workspace = Path(root) if root is not None else hub_root()
     checkout = find_checkout(app, workspace)
     if checkout is None:
+        installed = discovery.find_installed(app)
+        if installed is not None:
+            return {"state": "ok", "reasons": [f"installed outside PlumbCenter: {installed}"]}
         return {"state": "missing", "reasons": ["not installed"]}
 
     warnings = []

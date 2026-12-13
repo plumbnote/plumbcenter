@@ -106,7 +106,7 @@ def test_palette_lists_launch_commands_only_for_installed_apps(qapp, isolated_se
     try:
         assert _pump(qapp, lambda: "plumbcheck" in win.apps_page._statuses)
         titles = [c.title for c in win.build_commands()]
-        assert "Start PlumbCheck: Start Studio" in titles and "Open PlumbCheck folder" in titles
+        assert "Start PlumbCheck: Launch" in titles and "Open PlumbCheck folder" in titles
         assert not any("PlumbCode" in t for t in titles)          # not installed in the temp workspace
     finally:
         win.close()
@@ -216,7 +216,7 @@ def test_tray_menu_quick_launch_and_actions(qapp, isolated_settings, temp_worksp
     try:
         assert _pump(qapp, lambda: "plumbcheck" in win.apps_page._statuses)
         tray = TrayController(win)
-        assert ("plumbcheck", "studio", "PlumbCheck: Start Studio") in tray.launch_entries()
+        assert ("plumbcheck", "studio", "PlumbCheck: Launch") in tray.launch_entries()
         assert all(a != "plumbcode" for a, _n, _l in tray.launch_entries())         # demo is not long-running
         labels = [a.text() for a in tray.menu.actions() if a.text()]
         assert labels[0] == "Show / hide PlumbCenter" and labels[-1] == "Quit"

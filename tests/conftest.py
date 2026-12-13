@@ -28,6 +28,9 @@ def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
     # ...nor the real OS keyring (Windows Credential Manager): a bare ProviderStore() gets memory.
     from plumbcenter.providers import secrets, store
     monkeypatch.setattr(store, "default_backend", secrets.MemoryBackend)
+    # ...nor apps installed on the developer's machine (a test must never launch the real PlumbGate).
+    from plumbcenter import discovery
+    monkeypatch.setattr(discovery, "find_installed", lambda app: None)
 
 
 _EXIT_STATUS = 0
