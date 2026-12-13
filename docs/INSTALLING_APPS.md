@@ -45,6 +45,15 @@ plumbcenter stop plumbscout
 
 See [Processes](PROCESSES.md).
 
+## Installed outside PlumbCenter
+
+An app you installed with its own installer is found too: a desktop build in
+`%LOCALAPPDATA%\Programs\<Name>`, or a pip, pipx or venv install of its command. Its card says
+**Installed outside PlumbCenter** and offers only its main button (Launch, or Open in terminal) and
+Stop. Install, Set up, Update and Demo are hidden: its own installer owns those.
+`plumbcenter start <app>` launches it the same way. When an app is installed both ways, a desktop build
+wins; otherwise PlumbCenter's checkout is used.
+
 ## Update
 
 ```sh
