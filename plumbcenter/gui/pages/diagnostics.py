@@ -157,7 +157,7 @@ class DiagnosticsPage(QWidget):
 
         # Per-app health table
         table_title_row = QHBoxLayout()
-        table_title = QLabel("Per-App Health", self)
+        table_title = QLabel("App health", self)
         table_title.setProperty("role", "sectionTitle")
         table_title_row.addWidget(table_title)
         table_title_row.addStretch(1)
@@ -172,6 +172,7 @@ class DiagnosticsPage(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setVisible(False)
         hdr = self.table.horizontalHeader()
+        hdr.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)

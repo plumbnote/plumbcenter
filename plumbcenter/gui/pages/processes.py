@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
 
 from ... import runner
 from ...registry import get_app
+from plumbnote_common.qt.widgets import EmptyState
+
 from ..tasks import run_in_background
 from ..widgets.badge import Badge
 from ..widgets.toast import ToastManager
@@ -47,7 +49,8 @@ class ProcessesPage(QWidget):
     POLL_MS = 1500
     TAIL_LINES = 300
 
-    def __init__(self, workspace_root: Path, toast: ToastManager, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, workspace_root: Path, toast: ToastManager, parent: Optional[QWidget] = None,
+                 on_open_apps: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self._workspace_root = Path(workspace_root)
         self._toast = toast
@@ -92,6 +95,7 @@ class ProcessesPage(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.table.itemSelectionChanged.connect(self._on_selection)
         top_lay.addWidget(self.table, 1)
 
@@ -108,9 +112,6 @@ class ProcessesPage(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             bar.addWidget(b)
         bar.addStretch(1)
-        self.empty_label = QLabel("Nothing is running. Start an app from the Apps page.", self)
-        self.empty_label.setProperty("role", "muted")
-        bar.addWidget(self.empty_label)
         top_lay.addLayout(bar)
 
         self.log_title = QLabel("Log", self)
@@ -129,10 +130,22 @@ class ProcessesPage(QWidget):
         self.splitter.setStretchFactor(1, 2)
         root.addWidget(self.splitter, 1)
 
+        # Empty state replaces the table and log while nothing runs.
+        self.empty_label = EmptyState("square-terminal", "Nothing is running",
+                                      "Apps you start from PlumbCenter show up here with their live log.",
+                                      "Go to Apps" if on_open_apps else None, parent=self)
+        if on_open_apps:
+            self.empty_label.action_clicked.connect(on_open_apps)
+        root.addWidget(self.empty_label, 1)
+        self.splitter.setVisible(False)
+
         self._timer = QTimer(self)
         self._timer.setInterval(self.POLL_MS)
         self._timer.timeout.connect(self.refresh)
         self._sync_buttons()
+
+    def apply_tokens(self, tokens) -> None:
+        self.empty_label.set_icon_color(tokens.text_muted)
 
     # -- lifecycle -----------------------------------------------------
     def set_workspace_root(self, new_root: Path) -> None:
@@ -188,6 +201,7 @@ class ProcessesPage(QWidget):
         self.table.blockSignals(False)
         self.count_badge.set_badge(f"{len(self._rows)} running", "success" if self._rows else "neutral")
         self.empty_label.setVisible(not self._rows)
+        self.splitter.setVisible(bool(self._rows))
         self._sync_buttons()
         self._update_log()
 

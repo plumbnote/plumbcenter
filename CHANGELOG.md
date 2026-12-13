@@ -3,6 +3,21 @@
 No PlumbCenter version has been tagged or published as a GitHub Release yet. The dates below
 are when each version was prepared on `main`.
 
+## [Unreleased]
+
+### Changed
+- New look built on the shared Plumbnote design system (`plumbnote-common` 0.2.0): bundled Inter and
+  JetBrains Mono fonts, Lucide icons, quieter cards with one action row, and soft status badges that pass
+  WCAG AA in both themes. Below 860 px the apps grid uses one column, so buttons no longer get cut off.
+- Clear empty, loading and error states: cards say "Checking the workspace" until the first scan
+  finishes, a failed scan shows a banner with Retry, and an empty Processes page says what to do.
+- Faster start: the packaged app's window appears about 0.9 s (39%) sooner (docs/PERFORMANCE_AUDIT.md). The keyring loads
+  in the background, Providers loads when you open it, and the
+  stylesheet names one font family, so Qt no longer scans every installed font.
+
+### Added
+- A System theme that follows the OS. `settings.json` `theme` may now be `"system"`; older apps ignore it.
+
 ## [1.2.0] - Unreleased
 
 ### Upgrade notes

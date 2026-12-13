@@ -20,6 +20,8 @@ if (-not (Test-Path -LiteralPath $icon)) { throw "Missing icon: $icon" }
     --paths $Root `
     --collect-submodules plumbcenter `
     --collect-data plumbcenter `
+    --collect-submodules plumbnote_common `
+    --collect-data plumbnote_common `
     --collect-all PySide6 `
     --hidden-import keyring.backends.Windows `
     (Join-Path $Root "packaging\launch_gui.py")

@@ -170,7 +170,7 @@ class ProvidersPage(QWidget):
 
         for row_idx, app_spec in enumerate(REGISTRY):
             app_lbl = QLabel(app_spec.name, matrix_panel)
-            app_lbl.setStyleSheet("font-weight: 600;")
+            app_lbl.setProperty("role", "cardTitle")
             tag_lbl = QLabel(app_spec.tagline, matrix_panel)
             tag_lbl.setProperty("role", "muted")
 
@@ -194,8 +194,7 @@ class ProvidersPage(QWidget):
 
         scroll.setWidget(content)
         root.addWidget(scroll, 1)
-
-        self.reload()
+        # No reload here: it reads every key from the OS store. on_activated loads the page when it is shown.
 
     def on_activated(self) -> None:
         if self._store is None:
