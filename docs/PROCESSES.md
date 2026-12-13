@@ -33,3 +33,8 @@ Logs can contain private launch links (PlumbCheck Studio prints a session token)
 
 The Processes page lists the same processes with their uptime. Select a row to follow its log
 under the table; Stop, Restart and Open act on the selected row.
+
+On the Apps page, the main button on each card starts the app, with the label that fits it:
+**Launch** for an app with its own window or screen, **Open in terminal** for a command-line app.
+Open in terminal (Windows) opens a terminal window ready for the app's commands. It is tracked (it shows on the
+Processes page and Stop ends it), but its output stays in that window, so it has no log here.
