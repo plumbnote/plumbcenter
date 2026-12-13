@@ -305,29 +305,30 @@ def self_status(root=None) -> dict:
     checked is this package's checkout, not an app under that workspace.
     """
     from . import __version__
-    from .updater import is_newer   # late: updater imports this module
+    from .updater import checks_disabled, is_newer   # late: updater imports this module
 
     repo = _hub_repo(root)
     latest = None
-    error = ""
-    try:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{GITHUB_OWNER}/plumbcenter/releases/latest",
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": "plumbcenter",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.load(resp)
-            tag = data.get("tag_name")
-            latest = tag if isinstance(tag, str) and tag else None
-    except urllib.error.HTTPError as exc:
-        # No published release (or the repo is not visible) is not a transport failure.
-        if exc.code != 404:
-            error = f"HTTP {exc.code}"
-    except Exception as exc:
-        error = str(exc) or exc.__class__.__name__
+    error = checks_disabled() or ""
+    if not error:   # checks turned off: report why, make no request
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{GITHUB_OWNER}/plumbcenter/releases/latest",
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "plumbcenter",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.load(resp)
+                tag = data.get("tag_name")
+                latest = tag if isinstance(tag, str) and tag else None
+        except urllib.error.HTTPError as exc:
+            # No published release (or the repo is not visible) is not a transport failure.
+            if exc.code != 404:
+                error = f"HTTP {exc.code}"
+        except Exception as exc:
+            error = str(exc) or exc.__class__.__name__
 
     current = __version__
     update_available = bool(latest and not error and is_newer(latest, current))

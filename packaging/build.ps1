@@ -23,6 +23,8 @@ if (-not (Test-Path -LiteralPath $icon)) { throw "Missing icon: $icon" }
     --collect-submodules plumbnote_common `
     --collect-data plumbnote_common `
     --collect-all PySide6 `
+    --add-data "$(Join-Path $Root 'docs\*.md');plumbcenter\_docs" `
+    --add-data "$(Join-Path $Root 'examples');plumbcenter\_examples" `
     --hidden-import keyring.backends.Windows `
     (Join-Path $Root "packaging\launch_gui.py")
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller exited with code $LASTEXITCODE" }
@@ -30,6 +32,10 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller exited with code $LASTEXITCODE" }
 $dist = Join-Path $Root "dist\PlumbCenter"
 $exe = Join-Path $dist "PlumbCenter.exe"
 if (-not (Test-Path -LiteralPath $exe)) { throw "Build did not produce $exe" }
+# The MCP server serves the guides and examples from inside the bundle (plumbcenter/mcp.py:_data_dir).
+foreach ($f in @("plumbcenter\_docs\QUICKSTART.md", "plumbcenter\_examples\mcp-client\README.md", "plumbcenter\schema\check-report.schema.json")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $dist "_internal\$f"))) { throw "Build is missing $f" }
+}
 
 # Licence notices for the bundled packages (PySide6/Qt are LGPLv3) and PlumbCenter's MIT licence.
 & python (Join-Path $Root "packaging\collect_licenses.py") (Join-Path $dist "licenses")

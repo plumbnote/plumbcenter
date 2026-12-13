@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "plumbcenter": {"command": "uvx", "args": ["plumbcenter", "mcp"]}
+  }
+}

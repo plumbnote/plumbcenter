@@ -45,11 +45,20 @@ plumbcenter = "plumbcenter.cli:main"
 [project.gui-scripts]
 plumbcenter-gui = "plumbcenter.gui.app:main"
 
-[tool.setuptools.packages.find]
-include = ["plumbcenter*"]
+# The guides in docs/ and examples/ ship inside the package as plumbcenter/_docs and plumbcenter/_examples,
+# so the MCP server can serve them from an installed wheel (see plumbcenter/mcp.py:_data_dir).
+[tool.setuptools]
+packages = ["plumbcenter", "plumbcenter.gui", "plumbcenter.gui.pages", "plumbcenter.gui.widgets",
+            "plumbcenter.providers", "plumbcenter._docs", "plumbcenter._examples"]
+
+[tool.setuptools.package-dir]
+"plumbcenter._docs" = "docs"
+"plumbcenter._examples" = "examples"
 
 [tool.setuptools.package-data]
-plumbcenter = ["skill/SKILL.md"]
+plumbcenter = ["skill/SKILL.md", "schema/*.json"]
+"plumbcenter._docs" = ["*.md"]
+"plumbcenter._examples" = ["*/README.md", "*/*.ps1", "*/*.sh", "*/*.py", "*/*.json", "*/*.yml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
