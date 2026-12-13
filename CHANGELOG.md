@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Apps cards are full size from the first frame at 150% display scale: a card now tells the grid when
+  its fonts and buttons change, so the grid no longer keeps a stale, too small height (1.3.2 cut every
+  title row in half until a maximise and Refresh).
+- Buttons on the Apps cards never truncate. The page shows two columns only when the widest card fits
+  in one with all its buttons, and checks again when an app starts or stops.
+- Update all shows Queued, Working... and Done again, and reads "Updating..." while it runs. An update
+  check that ended during the batch rebuilt every row as "Update available".
+- A desktop build shows the version stamped in its exe. The Apps & features entry can lag behind:
+  PlumbStudio 1.3.2 showed v1.1.0.
+- Update checks tell their failures apart. With no connection: "Can't reach GitHub. Check your internet
+  connection and try again." When GitHub's limit of 60 checks an hour without a sign-in is used up, it
+  says so and when it resets ("Try again after 20:23."), and never "unreachable". Other errors give
+  their HTTP status. Release answers are cached
+  for 10 minutes and then revalidated with an ETag, which does not count against the limit.
+  `GITHUB_TOKEN`, `GH_TOKEN` or a signed-in `gh` raises the limit to 5000 an hour. The token stays in
+  memory, is sent only to api.github.com, and is never written or logged.
+
 ## [1.3.2] - 2026-12-13
 
 ### Fixed

@@ -191,3 +191,37 @@ def test_the_hub_row_shows_download_progress(qapp, isolated_settings, temp_works
     finally:
         gate.set()
         win.close()
+
+
+def test_update_all_keeps_its_progress_when_a_check_finishes_meanwhile(qapp, isolated_settings, temp_workspace,
+                                                                       provider_store):
+    """1.3.2: the page's own check ended after Update all and rebuilt every row as "Update available"."""
+    sweep = [
+        _status("plumbdoctor", "PlumbDoctor", True, "1.0.0", "1.3.0", "update", True),
+        _status("plumbcode", "PlumbCode", True, "1.0.0", "1.3.0", "update", True),
+    ]
+    gate = threading.Event()
+
+    def apply(app_id, root=None):
+        gate.wait(10)
+        return {"ok": True, "action": "updated", "ref": "v1.3.0", "commit": "abc"}
+
+    win = _window(isolated_settings, temp_workspace, provider_store)
+    try:
+        page = win.updates_page
+        page._checker = lambda root: sweep
+        page._apply = apply
+        page._on_updated = lambda: None
+        page.check()
+        assert _pump(qapp, lambda: len(page._rows) == 2 and page.update_all_btn.isEnabled())
+        page.update_all_btn.click()
+        assert page.update_all_btn.text() == "Updating..." and not page.update_all_btn.isEnabled()
+        page._show(sweep)   # a check that was already running comes back now
+        assert page._rows["plumbdoctor"].action_btn.text() == "Working..."
+        assert page._rows["plumbcode"].action_btn.text() == "Queued"
+        gate.set()
+        assert _pump(qapp, lambda: not page._busy() and page.check_btn.isEnabled())
+        assert page.update_all_btn.text() == "Update all"
+    finally:
+        gate.set()
+        win.close()

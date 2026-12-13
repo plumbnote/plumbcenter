@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -271,6 +271,14 @@ class AppCard(QFrame):
             self._refresh_meta()   # drop "Cloning..." even when the operation failed
             if self._status is not None:
                 self._apply_visibility(installed=self._status.installed)
+
+    def event(self, e) -> bool:  # noqa: N802
+        handled = super().event(e)
+        if e.type() == QEvent.Type.LayoutRequest:
+            # A child's hint changed (fonts and styles at 150%, a button shown): tell the grid, which
+            # otherwise keeps the card's old height-for-width and squashes it (1.3.2 at startup).
+            self.updateGeometry()
+        return handled
 
     def update_state(
         self,
