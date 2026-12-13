@@ -27,6 +27,8 @@ def _fix_for(reason: str, app_id: str) -> str:
     if reason.startswith("missing executable: "):
         exe = reason.split(": ", 1)[1]
         return f"Install {exe} and make sure it is on PATH."
+    if "before the rename" in reason:
+        return f"Run plumbcenter update {app_id} to point it at github.com/plumbnote/{app_id}."
     if "official repository" in reason:
         return (f"This folder is not a clone of github.com/plumbnote/{app_id}. "
                 f"Move it out of the apps folder, then install {app_id} again.")

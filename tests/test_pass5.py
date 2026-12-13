@@ -49,11 +49,25 @@ def test_tasklist_timeout_is_unknown_not_dead(monkeypatch):
     assert runner._is_alive(os.getpid()) is None
 
 
+def test_one_failed_windows_check_does_not_forget_a_running_app(monkeypatch):
+    monkeypatch.setattr(runner.os, "name", "nt")
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    answers = iter(["", "python.exe"])                 # first tasklist misses, second sees it
+    monkeypatch.setattr(runner, "_process_name", lambda pid: next(answers))
+    assert runner._is_alive(1234, "python.exe") is True
+    calls = []
+    monkeypatch.setattr(runner, "_process_name", lambda pid: calls.append(pid) or "")
+    assert runner._is_alive(1234, "python.exe") is False and len(calls) == 3   # gone after 3 misses
+    monkeypatch.setattr(runner, "_process_name", lambda pid: None)
+    assert runner._is_alive(1234, "python.exe") is None                       # never readable: unknown
+
+
 def test_tail_log_reads_only_the_end_of_a_huge_log(tmp_path, monkeypatch):
     monkeypatch.setenv("PLUMBCENTER_STATE", str(tmp_path))
     log = tmp_path / "logs" / "plumbgate-app.log"
     log.parent.mkdir()
-    log.write_bytes(b"old line\n" * 200_000 + b"last line\n")   # ~1.8 MB
+    log.write_bytes(b"old line\n" * 350_000 + b"last line\n")   # ~3 MB, past the 2 MB window
+    assert runner._LOG_WINDOW == 2 * 1024 * 1024
     monkeypatch.setattr(type(log), "read_text", lambda *a, **k: pytest.fail("read the whole log"))
     assert runner.tail_log("plumbgate", "app", lines=2) == "old line\nlast line"
 

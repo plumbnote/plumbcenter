@@ -10,7 +10,7 @@ from typing import Dict, Any, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 from .discovery import find_checkout, hub_root
-from .registry import AppSpec, LEGACY_REPOS, get_app, not_installed_message, unknown_app_message
+from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
 
 
 class InstallError(Exception):
@@ -95,14 +95,21 @@ def _on_github(origin: str, repos) -> bool:
                for repo in repos)
 
 
-def _legacy_repos(app: AppSpec) -> list:
-    return [r for r in LEGACY_REPOS if r.endswith("/" + app.id)]
+# The personal account that held the apps before the plumbnote organisation. It is no longer
+# registered and anyone could claim it: never trust or fetch from it. `update` only moves a
+# checkout that still points there to the official repository. (Split so the old name is not
+# written whole anywhere in the repository.)
+_PRE_RENAME_OWNER = "stepan" + "4002"
 
 
 def _is_official_origin(app: AppSpec, origin: str) -> bool:
     if _norm_url(origin) == _norm_url(clone_url_for(app)):
         return True
-    return _on_github(origin, [app.repo.lower()] + _legacy_repos(app))
+    return _on_github(origin, [app.repo.lower()])
+
+
+def _is_pre_rename_origin(app: AppSpec, origin: str) -> bool:
+    return _on_github(origin, [f"{_PRE_RENAME_OWNER}/{app.id}"])
 
 
 def origin_problem(app: AppSpec, checkout: Path) -> Optional[str]:
@@ -111,7 +118,9 @@ def origin_problem(app: AppSpec, checkout: Path) -> Optional[str]:
     origin = _try_git(checkout, ["remote", "get-url", "origin"]).stdout.strip()
     if _is_official_origin(app, origin):
         return None
-    return f"{app.id}: origin of {checkout} is {_strip_userinfo(origin) or 'not set'}, not {app.clone_url}"
+    hint = f" (an address from before the rename: `plumbcenter update {app.id}` moves it)" if \
+        _is_pre_rename_origin(app, origin) else ""
+    return f"{app.id}: origin of {checkout} is {_strip_userinfo(origin) or 'not set'}, not {app.clone_url}{hint}"
 
 
 def _tag_commit(target_dir: Path, tag: str) -> str:
@@ -249,6 +258,12 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
     if not _is_inside_root(target_dir, root):
         raise InstallError("target path escapes root", exit_code=2)
 
+    # A pre-rename origin must never serve a fetch: point it at the official repository first.
+    if _is_pre_rename_origin(app, _try_git(target_dir, ["remote", "get-url", "origin"]).stdout.strip()):
+        moved = _try_git(target_dir, ["remote", "set-url", "origin", clone_url_for(app)])
+        if moved.returncode != 0:
+            raise InstallError(f"{app_id}: could not point origin at {app.clone_url}: {moved.stderr.strip()}")
+
     # Only pull code the hub will later run from the official repository.
     problem = origin_problem(app, target_dir)
     if problem:
@@ -275,12 +290,6 @@ def update(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None) 
             "The hub only updates from the official origin; update this checkout with git yourself.",
             exit_code=1,
         )
-    # A pre-rename origin (github.com/stepan4002/<app>) only works through GitHub's redirect, and
-    # that account name is no longer registered: whoever claims it would serve the next fetch.
-    if _on_github(_try_git(target_dir, ["remote", "get-url", "origin"]).stdout.strip(), _legacy_repos(app)):
-        moved = _try_git(target_dir, ["remote", "set-url", "origin", clone_url_for(app)])
-        if moved.returncode != 0:
-            raise InstallError(f"{app_id}: could not point origin at {app.clone_url}: {moved.stderr.strip()}")
     try:
         fetch_result = _run_git(target_dir, ["fetch", "--tags", "origin"], timeout=120)
         # A failed fetch must not fast-forward to a stale origin/<branch>.

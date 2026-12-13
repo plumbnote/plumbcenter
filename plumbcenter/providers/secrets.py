@@ -229,8 +229,9 @@ class NoStoreBackend(MemoryBackend):
     """No credential store on this machine: refuse to save, rather than keep a key that is lost at exit."""
 
     def set(self, name: str, value: str) -> None:
-        raise RuntimeError("no OS credential store found; install and unlock a keyring backend "
-                           "(for example gnome-keyring or KWallet), then try again")
+        raise RuntimeError("no OS credential store found; on Linux install and unlock a Secret Service keyring "
+                           "(gnome-keyring or KWallet), then try again. PlumbCenter keeps no plain-file copy; "
+                           "`pip install keyrings.alt` would add one, at your own risk")
 
 
 def default_backend() -> SecretBackend:
