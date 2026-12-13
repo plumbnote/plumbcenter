@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 
 from .registry import AppSpec, GITHUB_OWNER, REGISTRY, get_app
+from .proc import NO_WINDOW
 
 
 @dataclass
@@ -95,7 +96,7 @@ def _run_git(path: Path, args: List[str], timeout: int = 15) -> Optional[str]:
             capture_output=True,
             text=True,
             timeout=timeout,
-            env=env,
+            env=env, **NO_WINDOW
         )
         if result.returncode == 0:
             return result.stdout.strip()

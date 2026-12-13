@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ... import __version__, diagnostics_bundle, discovery, runner
+from ...proc import NO_WINDOW
 from ..tasks import run_in_background
 from ..widgets.badge import Badge
 from ..widgets.toast import ToastManager
@@ -37,7 +38,7 @@ def _probe_cmd(cmd: List[str]) -> str:
     if not exe:
         return "Not found on PATH"
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=6)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=6, **NO_WINDOW)
         out = (res.stdout or res.stderr or "").strip().splitlines()
         return out[0] if out else exe
     except Exception as exc:  # noqa: BLE001
