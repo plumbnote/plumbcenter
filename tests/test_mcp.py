@@ -28,16 +28,17 @@ def test_server_round_trip(tmp_path):
         json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
                     "params": {"name": "app_status", "arguments": {"app": "nope"}}}),
         "{not json",
-        json.dumps({"jsonrpc": "2.0", "id": 6, "method": "resources/list"}),
+        json.dumps({"jsonrpc": "2.0", "id": 6, "method": "sampling/createMessage"}),
         json.dumps({"jsonrpc": "2.0", "id": 7, "method": "ping"}),
     ], tmp_path)
     by_id = {r.get("id"): r for r in replies}
     assert len(replies) == 8  # the notification gets no reply
     init = by_id[1]["result"]
-    assert init["protocolVersion"] == "2025-03-26" and init["capabilities"] == {"tools": {}}
+    assert init["protocolVersion"] == "2025-03-26" and init["capabilities"] == {"tools": {}, "resources": {}, "prompts": {}}
+    assert "read-only" in init["instructions"]
     assert init["serverInfo"]["name"] == "plumbcenter"
     tools = by_id[2]["result"]["tools"]
-    assert [t["name"] for t in tools] == ["list_apps", "app_status"]
+    assert [t["name"] for t in tools] == ["list_apps", "app_status", "get_reference"]
     assert all(t["inputSchema"]["additionalProperties"] is False and "required" in t["inputSchema"] for t in tools)
     apps = json.loads(by_id[3]["result"]["content"][0]["text"])
     assert len(apps) == 7 and all(a["purpose"] and a["installed"] is False for a in apps)

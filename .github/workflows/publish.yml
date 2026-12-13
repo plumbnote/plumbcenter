@@ -5,7 +5,8 @@ name: Publish to PyPI
 #
 # Runs only after the "Release" workflow (release.yml: tests, exe build, GitHub release) has
 # succeeded for a v*.*.* tag, and runs the tests again on the exact tagged commit before
-# building. A tag whose tests fail is never published.
+# building. A tag whose tests fail is never published. After the PyPI upload, the
+# mcp-registry job publishes server.json to the official MCP Registry (GitHub OIDC login).
 #
 # One-time setup on pypi.org (founder-side, still pending): add a trusted publisher for owner
 # `plumbnote`, repository `plumbcenter`, workflow `publish.yml`, environment `pypi`. Until then
@@ -80,3 +81,46 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  mcp-registry:
+    name: Publish to the MCP Registry
+    # After the PyPI upload: the registry checks that plumbcenter==<version> is on PyPI and that its
+    # README carries `mcp-name: io.github.plumbnote/plumbcenter`. Logs in with GitHub OIDC, so no
+    # token is stored; the registry allows io.github.plumbnote/* for workflows in the plumbnote org.
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SHA }}
+      - name: server.json must name this version
+        run: |
+          version="${TAG#v}"
+          python3 - "$version" <<'PY'
+          import json, sys
+          s = json.load(open("server.json"))
+          want = sys.argv[1]
+          got = {s["version"]} | {p["version"] for p in s["packages"]}
+          sys.exit(0 if got == {want} else f"server.json says {sorted(got)}, the tag says {want}")
+          PY
+      - name: Wait until PyPI serves the release
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null "https://pypi.org/pypi/plumbcenter/${TAG#v}/json" && exit 0
+            sleep 10
+          done
+          echo "plumbcenter ${TAG#v} is not on PyPI after 5 minutes"; exit 1
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher --help > /dev/null
+      - name: Publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

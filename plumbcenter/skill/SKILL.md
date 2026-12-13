@@ -15,6 +15,9 @@ launches them, and keeps the user's AI provider keys in the OS credential store.
 - `app_status`: for every app, or one with `{"app": "<id>"}`: installed, running, update state
   (from the last update check) and the one `plumbcenter` command to run next. Use it before
   suggesting a command, so the suggestion matches the user's machine.
+- `get_reference`: the PlumbCenter guides (`plumbcenter://docs/quickstart`, `.../troubleshooting`, ...),
+  the guided tours and the `check` report schema. Call it with no arguments for the list. Clients with
+  MCP resources can read the same `plumbcenter://` URIs directly.
 
 ## Equivalent CLI commands
 
@@ -23,6 +26,8 @@ launches them, and keeps the user's AI provider keys in the OS credential store.
 - Install an app: `plumbcenter install plumbdoctor`
 - Run its demo: `plumbcenter run plumbdoctor demo`
 - Check for updates: `plumbcenter updates --refresh`
+- Check that installed apps work, with a report: `plumbcenter check --demo --out report.html`
+- Step-by-step tours: `plumbcenter guide` (or `?` in the desktop hub)
 - Connect every installed Plumb app to a client: `plumbcenter mcp setup --client cursor --all`
 
 ## Never

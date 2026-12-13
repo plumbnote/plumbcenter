@@ -21,6 +21,17 @@ temporary `PLUMBNOTE_HOME`.
 3. Open a pull request. CI (Ubuntu and Windows) must be green. PRs are squash-merged.
 4. Add or update tests with the change, and a line in `CHANGELOG.md` under the unreleased heading.
 
+## Docs, guide and examples
+
+- User guides live in `docs/` and are served three ways: the docs site (`.github/workflows/pages.yml`), the
+  MCP server's `plumbcenter://docs/...` resources (they ship inside the package as `plumbcenter/_docs`), and
+  GitHub. Every `plumbcenter ...` command in a code block must exist; `tests/test_docs_commands.py` checks
+  each subcommand and flag against the real parser.
+- The guided tours are `plumbcenter/guide.py`, shared by `plumbcenter guide` and `?` in the desktop hub.
+  Change both front ends by changing that file.
+- Each folder in `examples/` has a README with the exact command to run, and must run.
+- If you change `plumbcenter/skill/SKILL.md`, copy it to `plugins/plumbcenter/skills/plumbcenter/SKILL.md`.
+
 ## Rules the tests enforce
 
 - No user-profile paths or personal email addresses in tracked text files (`tests/test_repo_hygiene.py`).
@@ -33,7 +44,9 @@ temporary `PLUMBNOTE_HOME`.
 
 1. Bump the version in **all three** places: `plumbcenter/__init__.py`, `pyproject.toml`, and
    `packaging/version_info.txt` (`filevers`, `prodvers`, `FileVersion`, `ProductVersion`).
-   `tests/test_version_consistency.py` fails if they disagree.
+   `tests/test_version_consistency.py` fails if they disagree. Also bump `server.json` (twice),
+   `plugins/plumbcenter/.claude-plugin/plugin.json`, `plugins/plumbcenter/plugin.json` and
+   `.claude-plugin/marketplace.json`; `tests/test_parity.py` checks them.
 2. Move the `CHANGELOG.md` entries under the new version and date.
 3. Merge via PR, then tag the merge commit: `git tag v1.2.3 && git push origin v1.2.3`.
 4. The `Release` workflow checks the tag against the package version, runs the tests, builds the exe,

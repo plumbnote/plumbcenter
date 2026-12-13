@@ -23,6 +23,13 @@ PRINT_CLIENTS = ("claude-code", "codex", "opencode", "vscode")  # we print what 
 CLIENTS = WRITE_CLIENTS + PRINT_CLIENTS
 PROBE_TIMEOUT = 20
 
+INSTRUCTIONS = (
+    "PlumbCenter is the hub for the seven Plumbnote apps. This server is read-only and local: it never "
+    "installs, runs or changes anything and never touches API keys. Call app_status before suggesting a "
+    "command so it matches this machine, then give the user the `plumbcenter` command to run themselves. "
+    "Guides, examples and the check-report schema are resources (plumbcenter://...); clients without "
+    "resource support can read them with get_reference.")
+
 TOOLS = [
     {"name": "list_apps",
      "description": "List the 7 Plumbnote apps (installed or not) with a one-line purpose, stage and whether "
@@ -34,6 +41,26 @@ TOOLS = [
      "inputSchema": {"type": "object",
                      "properties": {"app": {"type": "string", "enum": APP_IDS, "description": "one app id"}},
                      "required": [], "additionalProperties": False}},
+    {"name": "get_reference",
+     "description": "Read PlumbCenter's guides, examples, guided tours or the `plumbcenter check` JSON report "
+                    "schema. With no `uri`, lists what there is. The same text as the plumbcenter:// resources, "
+                    "for clients that only support tools.",
+     "inputSchema": {"type": "object",
+                     "properties": {"uri": {"type": "string", "description": "a plumbcenter:// URI from the list"}},
+                     "required": [], "additionalProperties": False}},
+]
+
+PROMPTS = [
+    {"name": "get-started",
+     "description": "Pick the Plumb app that fits a job and walk through installing and trying it.",
+     "arguments": [{"name": "goal", "description": "what you want to do, in a few words", "required": False}]},
+    {"name": "fix-app",
+     "description": "Find out why one Plumb app is not working here and what to run to fix it.",
+     "arguments": [{"name": "app", "description": f"app id: {', '.join(APP_IDS)}", "required": True}]},
+    {"name": "connect-agent",
+     "description": "Connect PlumbCenter (and the installed Plumb apps) to an AI client.",
+     "arguments": [{"name": "client", "description": "e.g. claude-code, claude-desktop, cursor, vscode",
+                    "required": False}]},
 ]
 
 
@@ -69,6 +96,89 @@ def status_rows(root=None, app_id: Optional[str] = None) -> List[Dict[str, Any]]
     return rows
 
 
+# ---- resources -----------------------------------------------------------------------------
+
+DOCS = ("QUICKSTART", "CONNECT_YOUR_AGENT", "INSTALLING_APPS", "PROVIDERS_AND_KEYS", "PROCESSES", "REPORTS",
+        "GITHUB_ACTION", "TROUBLESHOOTING", "PRIVACY")
+_PKG = Path(__file__).resolve().parent
+
+
+def _data_dir(packaged: str, source: str) -> Path:
+    """Shipped copy inside the package (wheel, exe) or, in a source checkout, the repo folder."""
+    inside = _PKG / packaged
+    return inside if inside.is_dir() else _PKG.parent / source
+
+
+def schema_path() -> Path:
+    return _PKG / "schema" / "check-report.schema.json"
+
+
+def resources() -> List[Dict[str, Any]]:
+    """Every resource, with a loader; `resources/list` drops the loader."""
+    from .guide import as_text
+
+    out = [{"uri": "plumbcenter://guide", "name": "Guided tours", "mimeType": "text/plain",
+            "description": "Step-by-step tours (the `?` guide in the desktop hub)", "load": as_text},
+           {"uri": "plumbcenter://schema/check-report", "name": "check report schema",
+            "mimeType": "application/schema+json",
+            "description": "JSON Schema of `plumbcenter check --format json`",
+            "load": lambda: schema_path().read_text(encoding="utf-8")},
+           {"uri": "plumbcenter://skill", "name": "PlumbCenter skill", "mimeType": "text/markdown",
+            "description": "When and how an agent should use PlumbCenter",
+            "load": lambda: skill_source().read_text(encoding="utf-8")}]
+    docs = _data_dir("_docs", "docs")
+    for name in DOCS:
+        path = docs / f"{name}.md"
+        if path.is_file():
+            out.append({"uri": f"plumbcenter://docs/{name.lower().replace('_', '-')}",
+                        "name": name.replace("_", " ").title(), "mimeType": "text/markdown",
+                        "description": f"docs/{name}.md", "load": lambda p=path: p.read_text(encoding="utf-8")})
+    for readme in sorted(_data_dir("_examples", "examples").glob("*/README.md")):
+        out.append({"uri": f"plumbcenter://examples/{readme.parent.name}", "name": f"Example: {readme.parent.name}",
+                    "mimeType": "text/markdown", "description": f"examples/{readme.parent.name}/README.md",
+                    "load": lambda p=readme: p.read_text(encoding="utf-8")})
+    return out
+
+
+def read_resource(uri: str) -> Optional[Dict[str, Any]]:
+    res = next((r for r in resources() if r["uri"] == uri), None)
+    return None if res is None else {"uri": uri, "mimeType": res["mimeType"], "text": res["load"]()}
+
+
+def get_prompt(name: str, arguments: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if name == "get-started":
+        goal = str(arguments.get("goal") or "").strip()
+        text = ("Help me get started with the Plumbnote apps" + (f" for this job: {goal}." if goal else ".") +
+                " Call list_apps to see what each app does, then app_status for what is installed here. Pick the "
+                "one app that fits, and give me the exact `plumbcenter` commands to install it, set it up and run "
+                "its demo, one at a time. Read plumbcenter://docs/quickstart if you need the steps. Do not run "
+                "anything yourself.")
+    elif name == "fix-app":
+        app = str(arguments.get("app") or "").strip().lower()
+        if app not in APP_IDS:
+            return None
+        text = (f"{app} is not working for me. Call app_status with app={app!r}, then read "
+                "plumbcenter://docs/troubleshooting. Tell me in two or three sentences what is wrong and the one "
+                "command I should run to fix it. If it needs a key, tell me to run "
+                "`plumbcenter providers set-key <provider>` myself; never ask me for the key.")
+    elif name == "connect-agent":
+        client = str(arguments.get("client") or "").strip()
+        text = ("Connect PlumbCenter to " + (client or "my AI client") + ". Read "
+                "plumbcenter://docs/connect-your-agent and give me the one `plumbcenter mcp setup` command for it "
+                "(with --all to also connect the installed Plumb apps), and what to restart afterwards.")
+    else:
+        return None
+    return {"description": next(p["description"] for p in PROMPTS if p["name"] == name),
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
+
+
+def reference(uri: Optional[str]) -> Tuple[str, bool]:
+    if not uri:
+        return "\n".join(f"{r['uri']}  {r['name']}: {r['description']}" for r in resources()), False
+    res = read_resource(uri)
+    return (res["text"], False) if res else (f"Unknown reference {uri!r}; call get_reference with no uri for the list", True)
+
+
 def _check_args(name: str, arguments: Any) -> Optional[str]:
     if not isinstance(arguments, dict):
         return "arguments must be an object"
@@ -78,6 +188,8 @@ def _check_args(name: str, arguments: Any) -> Optional[str]:
             return f"unknown argument {key!r}"
         if key == "app" and value not in APP_IDS:
             return f"app must be one of: {', '.join(APP_IDS)}"
+        if key == "uri" and not isinstance(value, str):
+            return "uri must be a string"
     return None
 
 
@@ -86,6 +198,8 @@ def call_tool(name: str, arguments: Dict[str, Any], root=None) -> Dict[str, Any]
     if problem:
         return _result(f"Rejected: {problem}", True)
     try:
+        if name == "get_reference":
+            return _result(*reference(arguments.get("uri")))
         data = list_apps(root) if name == "list_apps" else status_rows(root, arguments.get("app"))
     except Exception as exc:  # noqa: BLE001 - a failing tool must not end the client's session
         return _result(f"{name} failed: {exc}", True)
@@ -108,8 +222,9 @@ def handle(message: Any, root=None) -> Optional[Dict[str, Any]]:
     if method == "initialize":
         wanted = params.get("protocolVersion")
         return _ok(ident, {"protocolVersion": wanted if wanted in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
-                           "capabilities": {"tools": {}},
-                           "serverInfo": {"name": "plumbcenter", "version": __version__}})
+                           "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+                           "serverInfo": {"name": "plumbcenter", "version": __version__},
+                           "instructions": INSTRUCTIONS})
     if method == "ping":
         return _ok(ident, {})
     if method == "tools/list":
@@ -119,6 +234,23 @@ def handle(message: Any, root=None) -> Optional[Dict[str, Any]]:
         if name not in [t["name"] for t in TOOLS]:
             return _error(ident, -32602, f"Unknown tool: {name!r}")
         return _ok(ident, call_tool(name, params.get("arguments") or {}, root))
+    if method == "resources/list":
+        return _ok(ident, {"resources": [{k: v for k, v in r.items() if k != "load"} for r in resources()]})
+    if method == "resources/templates/list":
+        return _ok(ident, {"resourceTemplates": []})
+    if method == "resources/read":
+        res = read_resource(params.get("uri")) if isinstance(params.get("uri"), str) else None
+        if res is None:
+            return _error(ident, -32002, f"Resource not found: {params.get('uri')!r}")
+        return _ok(ident, {"contents": [res]})
+    if method == "prompts/list":
+        return _ok(ident, {"prompts": PROMPTS})
+    if method == "prompts/get":
+        args = params.get("arguments") or {}
+        prompt = get_prompt(params.get("name"), args) if isinstance(args, dict) else None
+        if prompt is None:
+            return _error(ident, -32602, f"Unknown prompt or bad arguments: {params.get('name')!r}")
+        return _ok(ident, prompt)
     return _error(ident, -32601, f"Method not found: {method}")
 
 
