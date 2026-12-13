@@ -29,6 +29,7 @@ from .pages.processes import ProcessesPage
 from .pages.providers import ProvidersPage
 from .pages.settings import SettingsPage
 from .pages.updates import UpdatesPage
+from .guide_dialog import install_guide
 from .tray import TrayController
 from .theme import build_stylesheet, get_tokens
 from .widgets.palette import Command, CommandPalette
@@ -237,6 +238,7 @@ class MainWindow(QMainWindow):
 
         palette_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
         palette_shortcut.activated.connect(self.open_palette)
+        install_guide(self)
         self._restore_geometry()
 
         # Live theme sync: adopt a theme another Plumbnote app writes to the shared settings file.

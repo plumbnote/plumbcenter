@@ -1,0 +1,6 @@
+title: PlumbCenter
+description: Install, update, set up and launch the Plumbnote open-source apps, with your AI provider keys in one place.
+baseurl: /plumbcenter
+url: https://plumbnote.github.io
+theme: jekyll-theme-primer
+permalink: /:year/:month/:day/:title.html

@@ -1,6 +1,7 @@
 """Shared desktop settings in ``<PLUMBNOTE_HOME>/settings.json`` (default ``~/.plumbnote``).
 
-Contract: a JSON object with ``"version": 1`` and ``"theme": "dark" | "light"``. Any other key belongs
+Contract: a JSON object with ``"version": 1``, ``"theme": "dark" | "light"`` and, for PlumbCenter,
+``"update_check": true | false`` (false turns off every GitHub release check). Any other key belongs
 to another Plumbnote app and is preserved untouched on write. The file never holds secrets.
 """
 
@@ -13,7 +14,7 @@ from typing import Any, Dict, Optional
 
 from .providers.store import plumbnote_home
 
-__all__ = ["THEMES", "settings_path", "read_settings", "load_theme", "save_theme", "mtime"]
+__all__ = ["THEMES", "settings_path", "read_settings", "load_theme", "save_theme", "save_setting", "mtime"]
 
 THEMES = ("dark", "light")
 FILE_NAME = "settings.json"
@@ -39,14 +40,19 @@ def load_theme(home=None) -> Optional[str]:
 
 
 def save_theme(theme: str, home=None) -> bool:
-    """Atomically write the theme, keeping every other key. Returns False on failure (never raises).
+    """Atomically write the theme, keeping every other key. Returns False on failure (never raises)."""
+    theme = str(theme).strip().lower()
+    if theme not in THEMES:
+        raise ValueError(f"theme must be one of {THEMES}")
+    return save_setting("theme", theme, home)
+
+
+def save_setting(key: str, value: Any, home=None) -> bool:
+    """Atomically write one key, keeping every other key. Returns False on failure (never raises).
 
     A file that exists but cannot be read or is not a JSON object is left untouched (False): it may
     hold other apps' settings that a rewrite would wipe.
     """
-    theme = str(theme).strip().lower()
-    if theme not in THEMES:
-        raise ValueError(f"theme must be one of {THEMES}")
     path = settings_path(home)
     try:
         text = path.read_text(encoding="utf-8")
@@ -61,7 +67,7 @@ def save_theme(theme: str, home=None) -> bool:
     if not isinstance(data, dict):
         return False
     data["version"] = 1
-    data["theme"] = theme
+    data[key] = value
     tmp = path.with_name(path.name + ".tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

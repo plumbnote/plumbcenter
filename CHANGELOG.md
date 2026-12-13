@@ -1,9 +1,27 @@
 # Changelog
 
-No PlumbCenter version has been tagged or published as a GitHub Release yet. The dates below
-are when each version was prepared on `main`.
+## [Unreleased]
 
-## [1.2.0] - Unreleased
+### Added
+- `plumbcenter check [apps] [--demo]`: can these apps run here? One result per app as text, JSON, Markdown,
+  HTML or JUnit XML (`--format`, and `--out FILE` once per report; the extension picks the format). Exits 1
+  when an app fails. The JSON shape is `plumbcenter/schema/check-report.schema.json`.
+- A GitHub Action (`action.yml`): installs PlumbCenter from PyPI and the apps you list, runs `check --demo`,
+  and writes a job summary, an artifact with all four reports and one pull request comment.
+- Guided tours: `?` (or F1) in the desktop hub opens them and moves the window to each screen they explain;
+  `plumbcenter guide [tour]` prints the same steps.
+- The MCP server now has resources (the guides in `docs/`, the examples, the guided tours, the report schema
+  and the skill), three prompts (`get-started`, `fix-app`, `connect-agent`), `instructions` in its
+  `initialize` reply, and a `get_reference` tool for clients that only support tools.
+- A Claude Code plugin and marketplace (`/plugin install plumbcenter --marketplace plumbnote/plumbcenter`)
+  and an MCP Registry entry (`server.json`, `io.github.plumbnote/plumbcenter`), published after PyPI.
+- Turn every GitHub release check off with `plumbcenter updates --disable` (`"update_check": false` in
+  `~/.plumbnote/settings.json`) or `PLUMBNOTE_NO_UPDATE_CHECK=1`.
+- Guides in `docs/` (quickstart, connect your agent, installing apps, providers and keys, processes,
+  reports, the Action, troubleshooting, privacy), runnable `examples/`, a docs site with a blog and a
+  benchmark page, and SUPPORT, ROADMAP, CODE_OF_CONDUCT, CODEOWNERS and issue and pull request templates.
+
+## [1.2.0] - 2026-12-13
 
 ### Upgrade notes
 - Needs Python 3.11 or newer (3.9 and 3.10 are end-of-life).

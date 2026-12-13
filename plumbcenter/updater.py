@@ -30,6 +30,7 @@ __all__ = [
     "parse_version", "is_newer", "fetch_latest_release", "check_updates",
     "pick_asset", "download_asset", "apply_update",
     "cache_path", "status_to_dict", "save_cache", "load_cache", "cached_rows",
+    "NO_UPDATE_CHECK_ENV", "checks_disabled",
 ]
 
 HUB_ID = "plumbcenter"
@@ -45,6 +46,19 @@ _UA = "plumbcenter-updater"
 
 class UpdaterError(Exception):
     pass
+
+
+NO_UPDATE_CHECK_ENV = "PLUMBNOTE_NO_UPDATE_CHECK"
+
+
+def checks_disabled() -> Optional[str]:
+    """Why release checks are off (the env var, or `"update_check": false` in settings.json), else None."""
+    if os.environ.get(NO_UPDATE_CHECK_ENV, "").strip() not in ("", "0"):
+        return f"update checks are turned off by {NO_UPDATE_CHECK_ENV}"
+    from .shared_settings import read_settings, settings_path   # late: shared_settings imports providers
+    if read_settings().get("update_check") is False:
+        return f'update checks are turned off in {settings_path()} ("update_check": false)'
+    return None
 
 
 def hub_download_supported() -> bool:
@@ -168,7 +182,11 @@ Fetcher = Callable[[str], Optional[ReleaseInfo]]
 
 def check_updates(root=None, fetcher: Optional[Fetcher] = None,
                   statuses: Optional[List[AppStatus]] = None) -> List[UpdateStatus]:
-    """One entry for the hub itself and one per registry app. Never raises per app."""
+    """One entry for the hub itself and one per registry app. Never raises per app; raises
+    UpdaterError when checks are turned off (see checks_disabled)."""
+    off = checks_disabled()
+    if off:
+        raise UpdaterError(f"{off}; `plumbcenter updates --enable` turns them back on")
     fetch = fetcher or fetch_latest_release
     if statuses is None:
         statuses = scan(root)
