@@ -1,8 +1,9 @@
-"""GitHub Releases version check and verified download for the hub and sibling apps.
+"""GitHub Releases (and PyPI) version check and verified download for the hub and sibling apps.
 
-Network use is limited to the public GitHub API (read-only, no token) and to
-release-asset downloads from GitHub's own hosts. Downloads are only saved, never
-executed. A download needs a sha256 published with the release (GitHub's digest or a
+Network use is limited to the public GitHub API (read-only, no token), PyPI's JSON API, and
+release-asset downloads from GitHub's own hosts. A download is never run as downloaded: an app
+update unpacks it in place of the old build (selfupdate.py), only after the checksum matched.
+A download needs a sha256 published with the release (GitHub's digest or a
 .sha256 file) and must match it. That proves integrity in transit, not who built the file:
 whoever can publish a release can publish its hash. The exe is not code-signed.
 """
@@ -30,11 +31,12 @@ __all__ = [
     "parse_version", "is_newer", "fetch_latest_release", "check_updates",
     "pick_asset", "download_asset", "apply_update",
     "cache_path", "status_to_dict", "save_cache", "load_cache", "cached_rows",
-    "NO_UPDATE_CHECK_ENV", "checks_disabled",
+    "NO_UPDATE_CHECK_ENV", "checks_disabled", "fetch_pypi_version", "newest",
 ]
 
 HUB_ID = "plumbcenter"
 API_HOST = "api.github.com"
+PYPI_HOST = "pypi.org"
 DOWNLOAD_HOSTS = frozenset({
     "github.com",
     "objects.githubusercontent.com",
@@ -97,6 +99,7 @@ class UpdateStatus:
     state: str = "unknown"          # "up-to-date" | "update" | "ahead" | "no-release" | "unknown" | "error"
     message: str = ""
     release: Optional[ReleaseInfo] = field(default=None, repr=False)
+    source: str = ""                # how it is installed: "checkout", or outside: "desktop" | "uv" | "pipx" | "venv"
 
 
 _SHA = re.compile(r"(?=.*[a-f])[0-9a-f]{7,40}")   # `git describe --always` with no tag in reach
@@ -117,6 +120,12 @@ def parse_version(text: Optional[str]) -> Optional[Tuple[int, int, int]]:
 def is_newer(latest: Optional[str], current: Optional[str]) -> bool:
     a, b = parse_version(latest), parse_version(current)
     return a is not None and b is not None and a > b
+
+
+def newest(*versions: Optional[str]) -> Optional[str]:
+    """The highest of the given versions (e.g. the GitHub release and PyPI), ignoring unparseable ones."""
+    known = [v for v in versions if parse_version(v) is not None]
+    return max(known, key=parse_version) if known else None
 
 
 def _https_host_ok(url: str, hosts) -> bool:
@@ -177,11 +186,23 @@ def fetch_latest_release(repo: str, timeout: float = 10.0) -> Optional[ReleaseIn
     return _parse_release(repo, data)
 
 
+def fetch_pypi_version(project: str, timeout: float = 10.0) -> Optional[str]:
+    """Latest version of ``project`` on PyPI, or None when it is not there or PyPI is unreachable."""
+    try:
+        with _open(f"https://{PYPI_HOST}/pypi/{project}/json", {PYPI_HOST}, "application/json", timeout) as resp:
+            data = json.loads(resp.read(5_000_000).decode("utf-8", "replace"))
+        version = (data.get("info") or {}).get("version")
+        return str(version) if version else None
+    except (UpdaterError, urllib.error.URLError, OSError, ValueError, AttributeError):
+        return None
+
+
 Fetcher = Callable[[str], Optional[ReleaseInfo]]
 
 
 def check_updates(root=None, fetcher: Optional[Fetcher] = None,
-                  statuses: Optional[List[AppStatus]] = None) -> List[UpdateStatus]:
+                  statuses: Optional[List[AppStatus]] = None,
+                  pypi_fetcher: Optional[Callable[[str], Optional[str]]] = None) -> List[UpdateStatus]:
     """One entry for the hub itself and one per registry app. Never raises per app; raises
     UpdaterError when checks are turned off (see checks_disabled)."""
     off = checks_disabled()
@@ -191,18 +212,29 @@ def check_updates(root=None, fetcher: Optional[Fetcher] = None,
     if statuses is None:
         statuses = scan(root)
     by_id = {s.id: s for s in statuses}
-    targets: List[Tuple[str, str, str, bool, Optional[str]]] = [
-        (HUB_ID, "PlumbCenter", f"{GITHUB_OWNER}/{HUB_ID}", True, __version__)
+    targets: List[Tuple[str, str, str, bool, Optional[str], str]] = [
+        (HUB_ID, "PlumbCenter", f"{GITHUB_OWNER}/{HUB_ID}", True, __version__, "")
     ]
+    from . import outside   # late: outside imports this module
     for spec in REGISTRY:
         st = by_id.get(spec.id)
-        targets.append((spec.id, spec.name, spec.repo, bool(st and st.installed), st.version if st else None))
+        if st and not st.installed and st.app_path:   # desktop build, uv/pipx tool or venv
+            found = outside.describe(spec)
+            if found:
+                targets.append((spec.id, spec.name, spec.repo, True, found[2], found[0]))
+                continue
+        targets.append((spec.id, spec.name, spec.repo, bool(st and st.installed), st.version if st else None,
+                        "checkout" if st and st.installed else ""))
 
     out: List[UpdateStatus] = []
-    for app_id, name, repo, installed, current in targets:
-        us = UpdateStatus(app_id, name, installed, current)
+    for app_id, name, repo, installed, current, source in targets:
+        us = UpdateStatus(app_id, name, installed, current, source=source)
         try:
             rel = fetch(repo)
+            if source in outside.PIP_METHODS:   # installed from PyPI: a PyPI-only release counts too
+                pypi = (pypi_fetcher or fetch_pypi_version)(app_id)
+                if pypi and (rel is None or is_newer(pypi, rel.version)):
+                    rel = ReleaseInfo(repo, f"v{pypi}", pypi, f"https://pypi.org/project/{app_id}/{pypi}/")
         except UpdaterError as exc:
             us.state, us.message = "error", str(exc)
             out.append(us)
@@ -245,14 +277,25 @@ def pick_asset(release: ReleaseInfo, prefer: Tuple[str, ...] = ("win64", ".zip")
 
 
 def _checksum_from_sidecar(release: ReleaseInfo, asset: ReleaseAsset, timeout: float) -> Optional[str]:
+    """From ``<asset>.sha256``, or from a ``SHA256SUMS(.txt)`` list (``<hash>  [*]<name>`` lines)."""
     for a in release.assets:
-        if a.name.lower() in (asset.name.lower() + ".sha256", asset.name.lower() + ".sha256sum"):
-            try:
-                with _open(a.url, DOWNLOAD_HOSTS, "application/octet-stream", timeout) as resp:
-                    m = re.search(r"\b([0-9a-fA-F]{64})\b", resp.read(4096).decode("utf-8", "replace"))
-                    return m.group(1).lower() if m else None
-            except (UpdaterError, urllib.error.URLError, OSError):
-                return None
+        lower = a.name.lower()
+        single = lower in (asset.name.lower() + ".sha256", asset.name.lower() + ".sha256sum")
+        if not single and lower not in ("sha256sums", "sha256sums.txt"):
+            continue
+        try:
+            with _open(a.url, DOWNLOAD_HOSTS, "application/octet-stream", timeout) as resp:
+                text = resp.read(65536).decode("utf-8", "replace")
+        except (UpdaterError, urllib.error.URLError, OSError):
+            return None
+        if single:
+            m = re.search(r"\b([0-9a-fA-F]{64})\b", text)
+            return m.group(1).lower() if m else None
+        for line in text.splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]) and \
+                    parts[1].lstrip("*").strip() == asset.name:
+                return parts[0].lower()
     return None
 
 
@@ -407,6 +450,9 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
     fetch = fetcher or fetch_latest_release
     if app_id == HUB_ID:
         from .runner import state_dir
+        from . import selfupdate
+        if selfupdate.hub_install_dir() is not None:   # the installed PlumbCenter.exe: swap and restart
+            return selfupdate.start_hub_update(fetcher=fetch)
         if not hub_download_supported():
             raise UpdaterError("PlumbCenter release downloads are Windows builds; "
                                "on this system update with git pull or pip")
@@ -421,6 +467,9 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
     status = {s.id: s for s in scan(root)}.get(app_id)
     if status is None:
         raise UpdaterError(f"unknown app: {app_id}")
+    if not status.installed and status.app_path:   # installed outside the workspace: update it in place
+        from . import outside
+        return outside.update(app_id, fetcher=fetch)
     notice = None
     try:
         rel = fetch(get_app(app_id).repo)

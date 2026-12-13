@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import discovery, installer, runner, updater
-from ...discovery import AppStatus
+from ... import discovery, installer, runner, shortcuts, updater
+from ...discovery import AppStatus, find_checkout
 from ...nextstep import next_step
 from ...providers.catalog import PROVIDERS
 from ...registry import REGISTRY, get_app
@@ -230,6 +230,7 @@ class AppsPage(QWidget):
             card.uninstall_clicked.connect(self._on_uninstall)
             card.open_running_clicked.connect(self._on_open_running)
             card.provider_chip_clicked.connect(self._on_provider_chip)
+            card.start_menu_clicked.connect(self._on_start_menu)
             self._cards[spec.id] = card
 
         self.empty_label = EmptyState("search", "No apps match", "Try another name, or show all apps.",
@@ -412,6 +413,7 @@ class AppsPage(QWidget):
         def _on_ok(res: dict) -> None:
             self._toast.success(f"Installed {card.spec.name} ({res.get('ref')} at {res.get('commit')}) "
                                 f"into {res.get('path', '')} {res.get('notice') or ''}".strip())
+            self._add_start_menu_quietly(app_id)
             self.refresh()
 
         def _on_err(msg: str) -> None:
@@ -457,7 +459,9 @@ class AppsPage(QWidget):
                 return
         card.set_busy(True, "Uninstalling...")
 
-        def _on_ok(_res: dict) -> None:
+        def _on_ok(res: dict) -> None:
+            if shortcuts.supported() and res.get("path"):
+                shortcuts.remove_if_inside(card.spec, Path(res["path"]))
             self._toast.success(f"Uninstalled {card.spec.name}")
             self.refresh()
 
@@ -495,6 +499,34 @@ class AppsPage(QWidget):
             on_done=lambda: card.set_busy(False),
         )
 
+    def _start_menu_checkout(self, app_id: str) -> Optional[Path]:
+        st = self._statuses.get(app_id)
+        return Path(st.path) if st and st.installed and st.path else None
+
+    def _add_start_menu_quietly(self, app_id: str) -> None:
+        """After Install or Set up: add the shortcut when there is something to open, else say nothing."""
+        spec = self._cards[app_id].spec
+        if not shortcuts.supported():
+            return
+        checkout = find_checkout(spec, Path(self._workspace_root))
+        if shortcuts.plan(spec, checkout) is None:
+            return
+
+        run_in_background(shortcuts.add, spec, checkout,
+                          on_success=lambda _sc: self._toast.success(f"Added {spec.name} to the Start menu"),
+                          on_error=lambda msg: self._toast.warning(f"{spec.name}: {msg}"))
+
+    def _on_start_menu(self, app_id: str) -> None:
+        spec = self._cards[app_id].spec
+
+        def _on_ok(_sc) -> None:
+            self._toast.success(f"Added {spec.name} to the Start menu. Windows search finds it now.")
+            self.refresh()
+
+        run_in_background(shortcuts.add, spec, self._start_menu_checkout(app_id),
+                          on_success=_on_ok,
+                          on_error=lambda msg: self._toast.error(f"Could not add {spec.name} to the Start menu: {msg}"))
+
     def _on_setup_venv(self, app_id: str) -> None:
         card = self._cards[app_id]
         st = self._statuses.get(app_id)
@@ -507,6 +539,7 @@ class AppsPage(QWidget):
         def _on_ok(res: dict) -> None:
             msg = res.get("message") or "Virtual environment ready"
             self._toast.success(f"{card.spec.name}: {msg}")
+            self._add_start_menu_quietly(app_id)   # the .venv is what the shortcut opens
             self.refresh()
 
         def _on_err(msg: str) -> None:

@@ -1,114 +1,192 @@
-# PlumbCenter one-line installer for Windows PowerShell.
-#
-#   irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
-#
-# Installs with pipx when available, then uv, then a private venv under
-# %LOCALAPPDATA%\PlumbCenter. No admin rights, no downloaded binary execution.
-# Overrides: -Ref, -Source, -InstallDir, -BinDir, -NoPathUpdate, -DryRun.
-[CmdletBinding()]
+<#
+.SYNOPSIS
+    One-line installer for the PlumbCenter Windows desktop app.
+
+.DESCRIPTION
+    Downloads the PlumbCenter Windows build from GitHub Releases, checks its SHA-256
+    against the .sha256 file published with it, installs it for the current user
+    (no admin rights) to %LOCALAPPDATA%\Programs\PlumbCenter, and adds a Start Menu
+    shortcut plus an "Apps & features" uninstall entry.
+
+    Install:
+        irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
+
+    Uninstall:
+        $env:PLUMBCENTER_UNINSTALL = "1"; irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
+    or Settings > Apps > PlumbCenter > Uninstall, or from a saved copy:
+        .\install.ps1 -Uninstall
+
+    Settings (parameter, or environment variable when piped into iex):
+        -Version     / PLUMBCENTER_VERSION       release to install (default: the latest release)
+        -InstallDir  / PLUMBCENTER_INSTALL_DIR   default %LOCALAPPDATA%\Programs\PlumbCenter
+        -ReleaseBase / PLUMBCENTER_RELEASE_BASE  URL or local folder holding the release assets
+        -NoShortcut  / PLUMBCENTER_NO_SHORTCUT=1 skip the Start Menu shortcut
+        -Uninstall   / PLUMBCENTER_UNINSTALL=1
+
+    Python users can install the package instead: pipx install plumbcenter (or uv tool install plumbcenter).
+#>
 param(
-    [string]$Ref = $env:PLUMBCENTER_REF,
-    [string]$Source = $env:PLUMBCENTER_SOURCE,
-    [string]$InstallDir = $env:PLUMBCENTER_INSTALL_DIR,
-    [string]$BinDir = $env:PLUMBCENTER_BIN_DIR,
-    [switch]$NoPathUpdate,
-    [switch]$DryRun
+    [string]$Version = $env:PLUMBCENTER_VERSION,
+    [string]$InstallDir = $(if ($env:PLUMBCENTER_INSTALL_DIR) { $env:PLUMBCENTER_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\PlumbCenter" }),
+    [string]$ReleaseBase = $env:PLUMBCENTER_RELEASE_BASE,
+    [switch]$NoShortcut = ($env:PLUMBCENTER_NO_SHORTCUT -eq "1"),
+    [switch]$Uninstall = ($env:PLUMBCENTER_UNINSTALL -eq "1")
 )
 
-$ErrorActionPreference = 'Stop'
-if ($env:PLUMBCENTER_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
-$Repo = if ($env:PLUMBCENTER_REPO) { $env:PLUMBCENTER_REPO } else { 'plumbnote/plumbcenter' }
-if (-not $Ref) { $Ref = 'v1.2.0' }   # the release; -Ref main for the development branch
-$AssetUrl = if ($env:PLUMBCENTER_ARCHIVE_URL) {
-    $env:PLUMBCENTER_ARCHIVE_URL
-} else {
-    "https://github.com/$Repo/archive/$Ref.tar.gz"
+& {
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is much faster without the progress bar
+
+$Repo = "plumbnote/plumbcenter"
+$StartMenuLink = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\PlumbCenter.lnk"
+# Tests point this at a throwaway key; the real one is what Apps & features lists.
+$UninstallKey = if ($env:PLUMBCENTER_UNINSTALL_KEY) { $env:PLUMBCENTER_UNINSTALL_KEY } else { "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PlumbCenter" }
+
+function Write-Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
+
+function Stop-IfRunning([string]$Dir) {
+    $exe = Join-Path $Dir "PlumbCenter.exe"
+    $running = Get-Process -Name "PlumbCenter" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and ($_.Path -ieq $exe) }
+    if ($running) { throw "PlumbCenter is running from $Dir. Close it (also from the tray) and run the installer again." }
 }
 
-function Invoke-InstallStep {
-    param([string]$FilePath, [string[]]$Arguments)
-    if ($DryRun) {
-        Write-Host "dry-run: $FilePath $($Arguments -join ' ')"
-        return
+function Assert-SafeInstallDir([string]$Dir) {
+    # Never delete a folder we didn't create: it must be missing, empty, or hold PlumbCenter.exe.
+    if ((Test-Path $Dir) -and (Get-ChildItem -Force $Dir | Select-Object -First 1) -and
+        -not (Test-Path (Join-Path $Dir "PlumbCenter.exe"))) {
+        throw "$Dir already exists and is not a PlumbCenter install. Choose a new or empty folder, e.g. -InstallDir `"$(Join-Path $Dir 'PlumbCenter')`"."
     }
-    & $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "$FilePath exited with code $LASTEXITCODE"
-    }
 }
 
-if ($Source) {
-    $Spec = $Source
-    Write-Host "Source: $Spec"
-} else {
-    $Spec = "plumbcenter @ $AssetUrl"
-    Write-Host "Source: $AssetUrl"
-}
-
-$pipx = Get-Command pipx -ErrorAction SilentlyContinue
-if ($pipx) {
-    Write-Host 'Installing PlumbCenter with pipx...'
-    Invoke-InstallStep -FilePath $pipx.Source -Arguments @('install', '--force', $Spec)
-    Write-Host 'Done. First run: plumbcenter status'
+if ($Uninstall) {
+    Write-Step "Uninstalling PlumbCenter from $InstallDir"
+    Assert-SafeInstallDir $InstallDir
+    Stop-IfRunning $InstallDir
+    if (Test-Path $StartMenuLink) { Remove-Item -Force $StartMenuLink }
+    if (Test-Path $UninstallKey) { Remove-Item -Recurse -Force $UninstallKey }
+    if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
+    Write-Host "PlumbCenter was removed. Your apps, provider keys and ~/.plumbnote settings were left in place." -ForegroundColor Green
     return
 }
 
-$uv = Get-Command uv -ErrorAction SilentlyContinue
-if ($uv) {
-    Write-Host 'Installing PlumbCenter with uv tool...'
-    Invoke-InstallStep -FilePath $uv.Source -Arguments @('tool', 'install', '--force', $Spec)
-    Write-Host 'Done. First run: plumbcenter status'
-    return
+if (-not [Environment]::Is64BitOperatingSystem) {
+    throw "PlumbCenter's Windows build needs 64-bit Windows. Install the Python package instead: pipx install plumbcenter"
 }
+if ($ReleaseBase -match '^http://') { throw "Refusing a plain http:// release base; use https:// or a local folder." }
 
-$Python = $env:PLUMBCENTER_PYTHON
-if (-not $Python) {
-    foreach ($candidate in @('python', 'python3', 'py')) {
-        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
-        if ($cmd) {
-            & $cmd.Source -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'
-            if ($LASTEXITCODE -eq 0) {
-                $Python = $cmd.Source
-                break
-            }
-        }
-    }
+# Windows PowerShell 5.1 may default to TLS 1.0, which GitHub rejects.
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch { }
+
+if (-not $Version) {
+    $latest = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "plumbcenter-install" }
+    $Version = $latest.tag_name
 }
-if (-not $Python) {
-    throw 'Python 3.11 or newer is required (https://www.python.org/downloads/)'
-}
+$Version = $Version.TrimStart("v")
+$Tag = "v$Version"
+if (-not $ReleaseBase) { $ReleaseBase = "https://github.com/$Repo/releases/download/$Tag" }
+$ZipName = "PlumbCenter-$Version-win64.zip"
 
-$Base = if ($InstallDir) { $InstallDir } else { Join-Path $env:LOCALAPPDATA 'PlumbCenter' }
-$Venv = Join-Path $Base 'venv'
-$Bin = if ($BinDir) { $BinDir } else { Join-Path $Base 'bin' }
-$VenvPython = Join-Path $Venv 'Scripts\python.exe'
-
-Write-Host "Installing PlumbCenter into $Venv ..."
-Invoke-InstallStep -FilePath $Python -Arguments @('-m', 'venv', $Venv)
-Invoke-InstallStep -FilePath $VenvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', '--upgrade', $Spec)
-
-if ($DryRun) {
-    Write-Host "dry-run: write $Bin\plumbcenter.cmd and $Bin\plumbcenter-gui.cmd"
-} else {
-    New-Item -ItemType Directory -Force -Path $Bin | Out-Null
-    Set-Content -Path (Join-Path $Bin 'plumbcenter.cmd') -Encoding ASCII -Value @(
-        '@echo off',
-        "`"$VenvPython`" -m plumbcenter %*"
-    )
-    Set-Content -Path (Join-Path $Bin 'plumbcenter-gui.cmd') -Encoding ASCII -Value @(
-        '@echo off',
-        "`"$VenvPython`" -m plumbcenter.gui %*"
-    )
-}
-
-$onPath = ($env:Path -split ';') -contains $Bin
-if (-not $onPath -and -not $NoPathUpdate -and -not $DryRun) {
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if ($userPath -notlike "*$Bin*") {
-        $newPath = if ($userPath) { "$userPath;$Bin" } else { $Bin }
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-        Write-Host "Added $Bin to your user PATH. Open a new terminal to use it."
+function Get-ReleaseFile([string]$Name, [string]$Destination) {
+    if ($ReleaseBase -match '^https://') {
+        Invoke-WebRequest -UseBasicParsing -Uri "$ReleaseBase/$Name" -OutFile $Destination
+    } else {
+        $source = Join-Path $ReleaseBase $Name
+        if (-not (Test-Path $source)) { throw "Release file not found: $source" }
+        Copy-Item -Force $source $Destination
     }
 }
 
-Write-Host 'Done. First run: plumbcenter status'
+$Work = Join-Path ([IO.Path]::GetTempPath()) ("plumbcenter-install-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $Work | Out-Null
+
+try {
+    Write-Step "Downloading PlumbCenter $Version"
+    $zipPath = Join-Path $Work $ZipName
+    Get-ReleaseFile $ZipName $zipPath
+    Get-ReleaseFile "$ZipName.sha256" "$zipPath.sha256"
+
+    Write-Step "Checking SHA-256"
+    $expected = ([regex]::Match((Get-Content -Raw "$zipPath.sha256"), '\b[0-9a-fA-F]{64}\b')).Value.ToLowerInvariant()
+    if (-not $expected) { throw "$ZipName.sha256 holds no SHA-256. Nothing was installed." }
+    # .NET, not Get-FileHash: that cmdlet is missing when powershell.exe inherits PowerShell 7's module path.
+    $stream = [IO.File]::OpenRead($zipPath)
+    try { $sha = [Security.Cryptography.SHA256]::Create(); $actual = (-join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString("x2") })) }
+    finally { $stream.Dispose() }
+    if ($actual -ne $expected) {
+        throw "Checksum mismatch for $ZipName (expected $expected, got $actual). Nothing was installed."
+    }
+    Write-Host "    $ZipName $actual  OK"
+
+    Write-Step "Unpacking"
+    $unpacked = Join-Path $Work "unpacked"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem   # .NET, for the same reason as the hash
+    [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $unpacked)
+    # The build zips the PlumbCenter folder itself; accept a flat zip too.
+    $staging = if (Test-Path (Join-Path $unpacked "PlumbCenter\PlumbCenter.exe")) { Join-Path $unpacked "PlumbCenter" } else { $unpacked }
+    if (-not (Test-Path (Join-Path $staging "PlumbCenter.exe"))) { throw "The download does not contain PlumbCenter.exe. Nothing was installed." }
+
+    Write-Step "Installing to $InstallDir"
+    Assert-SafeInstallDir $InstallDir
+    Stop-IfRunning $InstallDir
+    # Copy next to the target first (works across drives), then swap by renaming,
+    # so a failure at any point leaves the previous install untouched.
+    New-Item -ItemType Directory -Force (Split-Path $InstallDir -Parent) | Out-Null
+    $newDir = "$InstallDir.new"; $oldDir = "$InstallDir.old"
+    foreach ($d in @($newDir, $oldDir)) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+    Copy-Item -Recurse $staging $newDir
+    if (Test-Path $InstallDir) { Rename-Item $InstallDir (Split-Path $oldDir -Leaf) }
+    try {
+        Rename-Item $newDir (Split-Path $InstallDir -Leaf)
+    } catch {
+        if (Test-Path $oldDir) { Rename-Item $oldDir (Split-Path $InstallDir -Leaf) }
+        throw
+    }
+    if (Test-Path $oldDir) { Remove-Item -Recurse -Force $oldDir }
+    $exe = Join-Path $InstallDir "PlumbCenter.exe"
+
+    if (-not $NoShortcut) {
+        New-Item -ItemType Directory -Force (Split-Path $StartMenuLink -Parent) | Out-Null
+        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($StartMenuLink)
+        $shortcut.TargetPath = $exe
+        $shortcut.WorkingDirectory = $InstallDir
+        $shortcut.IconLocation = "$exe,0"
+        $shortcut.Description = "PlumbCenter - install, launch and update the Plumbnote apps"
+        $shortcut.Save()
+    }
+
+    # The uninstall entry runs a saved copy of this script. When piped into iex there is no
+    # file, so use the copy published with the release, checked like the app.
+    $selfCopy = Join-Path $InstallDir "uninstall.ps1"
+    if ($PSCommandPath) {
+        Copy-Item -Force $PSCommandPath $selfCopy
+    } else {
+        Get-ReleaseFile "install.ps1" $selfCopy
+    }
+    New-Item -Force $UninstallKey | Out-Null
+    $size = [int]((Get-ChildItem -Recurse -File $InstallDir | Measure-Object Length -Sum).Sum / 1KB)
+    $values = @{
+        DisplayName     = "PlumbCenter"
+        DisplayVersion  = $Version
+        Publisher       = "Plumbnote"
+        DisplayIcon     = "$exe,0"
+        InstallLocation = $InstallDir
+        URLInfoAbout    = "https://github.com/$Repo"
+        UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$selfCopy`" -Uninstall -InstallDir `"$InstallDir`""
+    }
+    foreach ($k in $values.Keys) { Set-ItemProperty -Path $UninstallKey -Name $k -Value $values[$k] }
+    Set-ItemProperty -Path $UninstallKey -Name EstimatedSize -Value $size -Type DWord
+    Set-ItemProperty -Path $UninstallKey -Name NoModify -Value 1 -Type DWord
+    Set-ItemProperty -Path $UninstallKey -Name NoRepair -Value 1 -Type DWord
+
+    Write-Host ""
+    Write-Host "PlumbCenter $Version is installed." -ForegroundColor Green
+    if (-not $NoShortcut) { Write-Host "Open it from the Start Menu (PlumbCenter), or run:" } else { Write-Host "Run it with:" }
+    Write-Host "    & `"$exe`""
+}
+finally {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Work
+}
+}

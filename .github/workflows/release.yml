@@ -53,6 +53,12 @@ jobs:
         shell: pwsh
         run: ./packaging/build.ps1
 
+      # The one-line installer is a release asset too: the Apps & features uninstall entry keeps
+      # a copy of the release's installer when install.ps1 is piped into iex.
+      - name: Stage install.ps1
+        shell: pwsh
+        run: Copy-Item install.ps1 dist/install.ps1
+
       # Unsigned MSIX for Microsoft Store submission (the Store signs it); a workflow artifact,
       # not a release asset. See docs/MICROSOFT_STORE.md.
       - name: Build MSIX
@@ -74,6 +80,7 @@ jobs:
           path: |
             dist/PlumbCenter-*-win64.zip
             dist/PlumbCenter-*-win64.zip.sha256
+            dist/install.ps1
           if-no-files-found: error
 
   publish:
@@ -98,5 +105,5 @@ jobs:
           zip=$(ls dist/PlumbCenter-*-win64.zip | head -n1)
           pre=""
           case "$REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$REF_NAME" "$zip" "$zip.sha256" \
+          gh release create "$REF_NAME" "$zip" "$zip.sha256" dist/install.ps1 \
             --title "PlumbCenter $REF_NAME" --generate-notes --verify-tag $pre

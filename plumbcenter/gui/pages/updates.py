@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import updater
+from ... import selfupdate, updater
 from ...registry import get_app
 from . import apps as _apps
 from ..tasks import run_in_background
@@ -80,7 +80,10 @@ class UpdateRow(QFrame):
         lay.addWidget(self.notes_btn)
 
         is_hub = status.app_id == updater.HUB_ID
-        label = "Download" if is_hub else ("Update" if status.installed else "Install")
+        # The installed PlumbCenter.exe replaces itself and restarts; a pip/source hub downloads the zip.
+        self_update = is_hub and selfupdate.hub_install_dir() is not None
+        label = ("Update PlumbCenter" if self_update else "Download") if is_hub else \
+            ("Update" if status.installed else "Install")
         self.action_btn = QPushButton(label, self)
         self.action_btn.setProperty("variant", "primary")
         self.action_btn.setAccessibleName(f"{label} {status.name}")
@@ -218,6 +221,12 @@ class UpdatesPage(QWidget):
         name = row.status.name
 
         def _ok(res: Dict[str, Any]) -> None:
+            if res.get("action") == "restarting":   # the helper swaps the folder once this process exits
+                self._toast.success(f"Installing PlumbCenter {res.get('tag')}; it restarts in a moment.")
+                from PySide6.QtCore import QTimer
+                from PySide6.QtWidgets import QApplication
+                QTimer.singleShot(1500, getattr(self.window(), "quit_app", QApplication.quit))
+                return
             if res.get("action") == "downloaded":
                 folder = Path(res["path"]).parent
                 self._toast.success(f"Downloaded {res.get('tag')} (SHA-256 matches the release; the file "

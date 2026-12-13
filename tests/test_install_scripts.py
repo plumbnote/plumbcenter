@@ -181,32 +181,6 @@ def test_install_sh_pipx_flow_and_dry_run(tmp_path):
     assert "plumbcenter @" in log.read_text(encoding="utf-8")
 
 
-@pytest.mark.skipif(os.name != "nt" or _powershell() is None, reason="Windows PowerShell required")
-def test_install_ps1_pipx_flow_and_dry_run(tmp_path):
-    env, bin_dir, guard = _sandbox_env(tmp_path)
-    log = tmp_path / "pipx.log"
-    _fake_pipx(bin_dir, log)
-    env["PLUMBCENTER_INSTALL_DRY_RUN"] = "1"
-
-    dry = subprocess.run(
-        [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS1), "-NoPathUpdate"],
-        capture_output=True, text=True, env=env,
-    )
-    assert dry.returncode == 0, dry.stdout + dry.stderr
-    assert "dry-run:" in dry.stdout and "install --force" in dry.stdout
-    assert not log.exists() and not guard.exists()
-
-    env.pop("PLUMBCENTER_INSTALL_DRY_RUN")
-    real = subprocess.run(
-        [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS1),
-         "-NoPathUpdate", "-InstallDir", str(tmp_path / "inst"), "-BinDir", str(tmp_path / "b")],
-        capture_output=True, text=True, env=env,
-    )
-    assert real.returncode == 0, real.stdout + real.stderr
-    assert not guard.exists(), f"real tool fallback ran: {guard.read_text()}"
-    assert "install --force" in log.read_text(encoding="utf-8")
-
-
 def test_installers_never_use_sudo_or_pipe_remote_to_a_shell():
     sh = SH.read_text(encoding="utf-8")
     ps = PS1.read_text(encoding="utf-8")
@@ -219,19 +193,15 @@ def test_installers_never_use_sudo_or_pipe_remote_to_a_shell():
 
 def test_python_requirement_is_documented():
     assert "Python 3.11 or newer" in SH.read_text(encoding="utf-8")
-    assert "Python 3.11 or newer" in PS1.read_text(encoding="utf-8")
     assert sys.version_info >= (3, 11)
 
 
 def test_installers_default_to_the_release_tag_of_this_version():
     from plumbcenter import __version__
     assert f'REF="${{PLUMBCENTER_REF:-v{__version__}}}"' in SH.read_text(encoding="utf-8")
-    assert f"$Ref = 'v{__version__}'" in PS1.read_text(encoding="utf-8")
 
 
 def test_ref_override_builds_a_url_that_works_for_tags_too():
     # github.com/<repo>/archive/refs/heads/<tag>.tar.gz is a 404; /archive/<ref>.tar.gz serves both.
-    assert "/archive/$Ref.tar.gz" in PS1.read_text(encoding="utf-8")
     assert "/archive/${REF}.tar.gz" in SH.read_text(encoding="utf-8")
-    for script in (PS1, SH):
-        assert "refs/heads" not in script.read_text(encoding="utf-8")
+    assert "refs/heads" not in SH.read_text(encoding="utf-8")

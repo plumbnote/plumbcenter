@@ -33,6 +33,7 @@ class AppStatus:
     dirty: Optional[bool]
     actions: List[str]
     app_path: Optional[str] = None   # an install outside the workspace (desktop build, pip/pipx/venv)
+    start_menu: Optional[bool] = None   # has a Start Menu shortcut (Windows only, else None)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -204,7 +205,13 @@ def _status_for(app: AppSpec, root: Path) -> AppStatus:
         dirty=dirty,
         actions=[a.name for a in app.actions],
         app_path=str(found) if (found := find_installed(app)) else None,
+        start_menu=_has_shortcut(app),
     )
+
+
+def _has_shortcut(app: AppSpec) -> Optional[bool]:
+    from .shortcuts import has_shortcut   # late: shortcuts imports this module
+    return has_shortcut(app)
 
 
 def scan(root: Optional[Path] = None) -> List[AppStatus]:
