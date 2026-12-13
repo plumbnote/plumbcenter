@@ -49,8 +49,9 @@ See [Processes](PROCESSES.md).
 
 An app you installed with its own installer is found too: a desktop build in
 `%LOCALAPPDATA%\Programs\<Name>`, or a pip, pipx or venv install of its command. Its card says
-**Installed outside PlumbCenter** and offers only its main button (Launch, or Open in terminal) and
-Stop. Install, Set up, Update and Demo are hidden: its own installer owns those.
+**Installed outside PlumbCenter** and offers its main button (Launch, or Open in terminal), Stop and
+Update. Update reinstalls it the way it was installed (`uv tool`, `pipx`, `pip`, or a checksum-verified
+swap of a desktop build). Install, Set up and Demo are hidden.
 `plumbcenter start <app>` launches it the same way. When an app is installed both ways, a desktop build
 wins; otherwise PlumbCenter's checkout is used.
 

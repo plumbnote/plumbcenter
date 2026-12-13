@@ -31,8 +31,8 @@ TOURS: List[Tour] = [
                   "and what to do next with each one.", "apps", "plumbcenter status"),
              Step("Already installed elsewhere?",
                   "An app you installed with its own installer (a desktop build, or pip or pipx) shows "
-                  "Installed outside PlumbCenter on its card. You can launch and stop it from there. Installing, "
-                  "setting up and updating it are its installer's job, so the card hides those buttons and Demo.",
+                  "Installed outside PlumbCenter on its card. You can launch, stop and update it from there "
+                  "(Update reinstalls it the way it was installed). The card hides Install, Set up and Demo.",
                   "apps", "plumbcenter start plumbcheck"),
              Step("Install an app",
                   "Click Install on a card. PlumbCenter clones the app's latest GitHub release into the "
