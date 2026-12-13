@@ -77,6 +77,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         window.enable_tray()   # no-op where the OS has no system tray
         if check_updates:
             QTimer.singleShot(0, window.updates_page.check)
+        if not minimized:
+            from .guide_dialog import show_guide_on_first_run
+            QTimer.singleShot(300, lambda: show_guide_on_first_run(window, settings))
     if store is not None:
         # Pick the key backend off the UI thread once the window is up (keyring's probe is slow).
         from .tasks import run_in_background

@@ -2,6 +2,7 @@
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = "Stop"
 $env:PLUMBNOTE_HOME = Join-Path $env:TEMP ("plumbcenter-smoke-" + [guid]::NewGuid())
+try {
 $p = Start-Process -FilePath $Exe -ArgumentList "--smoke-test" -PassThru
 if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Smoke test: exe still running after 60 s" }
 if ($p.ExitCode -ne 0) { throw "Smoke test: exe exited with code $($p.ExitCode)" }
@@ -30,3 +31,7 @@ if ($reply.result.serverInfo.name -ne "plumbcenter") { throw "Smoke test: mcp in
 $skill = (Invoke-Exe "skill path" "").Trim()
 if (-not $skill.EndsWith("SKILL.md") -or -not (Test-Path -LiteralPath $skill)) { throw "Smoke test: skill path printed '$skill'" }
 Write-Output "Smoke test OK (mcp initialize, skill path $skill)"
+} finally {
+    # The exe wrote its state there; leave no plumbcenter-smoke-* folders behind in %TEMP%.
+    if (Test-Path -LiteralPath $env:PLUMBNOTE_HOME) { Remove-Item -Recurse -Force -LiteralPath $env:PLUMBNOTE_HOME -ErrorAction SilentlyContinue }
+}

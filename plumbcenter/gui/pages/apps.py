@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -128,6 +129,9 @@ class AppsPage(QWidget):
         self._filter_mode = "all"
         self._log_dialogs: Dict[str, LogViewerDialog] = {}
         self._refresh_in_flight = False
+        self._poll_in_flight = False
+        self._layout_key: Optional[tuple] = None
+        self._launches: Dict[int, tuple] = {}   # pid -> (app_id, action, started_at) until it settles
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 22, 24, 16)
@@ -244,6 +248,15 @@ class AppsPage(QWidget):
 
         self._relayout_cards()
 
+        # Running state comes from the same process table as the Processes page and the tray, polled
+        # here so a card never says Running after its window closed, and a crash at launch is reported.
+        self._proc_timer = QTimer(self)
+        self._proc_timer.setInterval(self.POLL_MS)
+        self._proc_timer.timeout.connect(self.poll_processes)
+        self._proc_timer.start()
+
+    POLL_MS = 1500
+
     def apply_tokens(self, tokens) -> None:
         for card in self._cards.values():
             card.apply_tokens(tokens)
@@ -303,6 +316,11 @@ class AppsPage(QWidget):
 
         # Two columns only when each card gets ~400 px; otherwise one full-width column.
         cols = 2 if self.width() >= 860 or self.width() == 0 else 1
+        key = (tuple(c.spec.id for c in visible_cards), cols)
+        if key == self._layout_key:
+            # Re-adding the cards re-parents and hides them for a moment; a click landing then is lost.
+            return
+        self._layout_key = key
         self.grid_layout.setColumnStretch(1, 1 if cols == 2 else 0)
         for idx, card in enumerate(visible_cards):
             self.grid_layout.addWidget(card, idx // cols, idx % cols, Qt.AlignmentFlag.AlignTop)
@@ -362,13 +380,7 @@ class AppsPage(QWidget):
             if _widget_alive(self.error_banner):
                 self.error_banner.hide()
 
-            installed_count = sum(1 for s in statuses if s.installed)
-            running_count = len(self._running_map)
-            summary = f"{installed_count}/{len(statuses)} installed"
-            if running_count:
-                summary += f" · {running_count} running"
-            if _widget_alive(self.summary_badge):
-                self.summary_badge.set_badge(summary, "info" if installed_count else "neutral")
+            self._update_summary()
 
             for st in statuses:
                 card = self._cards.get(st.id)
@@ -401,6 +413,55 @@ class AppsPage(QWidget):
             on_error=_on_err,
             on_done=_on_done,
         )
+
+    def _update_summary(self) -> None:
+        if not _widget_alive(self.summary_badge) or not self._statuses:
+            return
+        installed_count = sum(1 for s in self._statuses.values() if s.installed)
+        summary = f"{installed_count}/{len(self._statuses)} installed"
+        if self._running_map:
+            summary += f" · {len(self._running_map)} running"
+        self.summary_badge.set_badge(summary, "info" if installed_count else "neutral")
+
+    def poll_processes(self) -> None:
+        """Re-read the process table; update Running/Stop and the header, and report launch crashes."""
+        if self._poll_in_flight or (not self.isVisible() and not self._launches):
+            return
+        self._poll_in_flight = True
+
+        def _done() -> None:
+            self._poll_in_flight = False
+
+        run_in_background(runner.status, on_success=self._apply_procs, on_done=_done)
+
+    def _apply_procs(self, procs: List[Dict[str, Any]]) -> None:
+        self._check_launches()
+        running = {p["app"]: p for p in procs}
+        old = self._running_map
+        if {k: (v.get("pid"), v.get("url")) for k, v in running.items()} != \
+                {k: (v.get("pid"), v.get("url")) for k, v in old.items()}:
+            self._running_map = running
+            for app_id, card in self._cards.items():
+                if _widget_alive(card):
+                    card.set_running(running.get(app_id))
+            self._update_summary()
+
+    def _check_launches(self) -> None:
+        now = time.time()
+        for pid, (app_id, action, started) in list(self._launches.items()):
+            code = runner.launch_failed(pid, started, now)
+            if code is not None:
+                del self._launches[pid]
+                self._report_launch_failure(app_id, action, code)
+            elif runner.exit_code(pid) is not None or now - started > runner.LAUNCH_SETTLE_S:
+                del self._launches[pid]   # ended cleanly, or it is up: nothing to report
+
+    def _report_launch_failure(self, app_id: str, action: str, code: int) -> None:
+        name = self._cards[app_id].spec.name if app_id in self._cards else app_id
+        tail = runner.tail_log(app_id, action, lines=3).strip().splitlines()
+        hint = f": {tail[-1][:160]}" if tail else ""
+        self._toast.error(f"{name} closed right after it started (exit code {code}){hint}",
+                          action=("View log", lambda: self._on_open_logs(app_id, action)))
 
     def _on_install(self, app_id: str) -> None:
         card = self._cards[app_id]
@@ -596,12 +657,15 @@ class AppsPage(QWidget):
         card.set_busy(True, f"Starting {action_name}...")
         root_path = self._workspace_root
 
-        def _on_ok(_res: dict) -> None:
+        def _on_ok(res: dict) -> None:
+            if res.get("pid"):
+                self._launches[int(res["pid"])] = (app_id, action_name, res.get("started_at") or time.time())
             self._toast.success(f"Launched {card.spec.name}")
             self.refresh()
 
         def _on_err(msg: str) -> None:
-            self._toast.error(f"Could not start {card.spec.name}: {msg}")
+            self._toast.error(f"Could not start {card.spec.name}: {msg}",
+                              action=("View log", lambda: self._on_open_logs(app_id, action_name)))
 
         run_in_background(
             runner.start,

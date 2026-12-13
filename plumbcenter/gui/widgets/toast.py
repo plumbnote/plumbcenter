@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
@@ -16,6 +16,7 @@ class _ToastItem(QFrame):
         duration_ms: int = 4000,
         parent: Optional[QWidget] = None,
         on_closed=None,
+        action: Optional[Tuple[str, Callable[[], None]]] = None,
     ) -> None:
         super().__init__(parent)
         self._on_closed = on_closed
@@ -31,6 +32,14 @@ class _ToastItem(QFrame):
         self.label = QLabel(message, self)
         self.label.setWordWrap(True)
         layout.addWidget(self.label, 1)
+
+        self.action_btn: Optional[QPushButton] = None
+        if action is not None:   # e.g. "View log" on a failed launch
+            label, callback = action
+            self.action_btn = QPushButton(label, self)
+            self.action_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.action_btn.clicked.connect(callback)
+            layout.addWidget(self.action_btn, 0, Qt.AlignmentFlag.AlignTop)
 
         close_btn = QPushButton("×", self)
         close_btn.setProperty("variant", "ghost")
@@ -64,7 +73,8 @@ class ToastManager(QObject):
         self._toasts: List[_ToastItem] = []
         self._host.installEventFilter(self)
 
-    def show_toast(self, message: str, tone: str = "info", duration_ms: int = 4200) -> _ToastItem:
+    def show_toast(self, message: str, tone: str = "info", duration_ms: int = 4200,
+                   action: Optional[Tuple[str, Callable[[], None]]] = None) -> _ToastItem:
         for shown in self._toasts:   # a repeating failure must not stack copies of itself
             if shown.label.text() == message and shown.property("toastTone") == tone:
                 return shown
@@ -74,6 +84,7 @@ class ToastManager(QObject):
             duration_ms=duration_ms,
             parent=self._host,
             on_closed=self._remove,
+            action=action,
         )
         toast.adjustSize()
         toast.show()
@@ -91,9 +102,10 @@ class ToastManager(QObject):
     def warning(self, message: str, duration_ms: int = 5000) -> _ToastItem:
         return self.show_toast(message, "warning", duration_ms)
 
-    def error(self, message: str, duration_ms: int = 0) -> _ToastItem:
+    def error(self, message: str, duration_ms: int = 0,
+              action: Optional[Tuple[str, Callable[[], None]]] = None) -> _ToastItem:
         # Errors stay until dismissed: they carry the real cause and what to do next.
-        return self.show_toast(message, "danger", duration_ms)
+        return self.show_toast(message, "danger", duration_ms, action)
 
     def _remove(self, toast: _ToastItem) -> None:
         if toast in self._toasts:

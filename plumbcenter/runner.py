@@ -93,7 +93,42 @@ def _key(app_id: str, action_name: str) -> str:
     return f"{app_id}:{action_name}"
 
 
-_children: Dict[int, "subprocess.Popen"] = {}   # keeps POSIX children reapable (no zombies)
+_children: Dict[int, "subprocess.Popen"] = {}   # processes this PlumbCenter started (also keeps POSIX children reapable)
+_exit_codes: Dict[int, int] = {}                 # how those children ended, for launch-failure reports
+
+LAUNCH_SETTLE_S = 5.0   # an app that exits non-zero this soon after Launch failed to start
+
+
+def _poll_child(pid: int) -> Optional[bool]:
+    """For a process this PlumbCenter started: True while it runs, False once it ended (its exit code is
+    kept for exit_code()). None when it is not ours, so the caller falls back to the OS checks."""
+    child = _children.get(int(pid))
+    if child is None:
+        return None
+    code = child.poll()
+    if code is None:
+        return True
+    _exit_codes[int(pid)] = code
+    _children.pop(int(pid), None)
+    return False
+
+
+def exit_code(pid) -> Optional[int]:
+    """Exit code of a process this PlumbCenter started, once it has ended; None while it runs or if it
+    is not ours. Cheap (no subprocess): the GUI calls it on a timer after Launch."""
+    if not pid:
+        return None
+    _poll_child(int(pid))
+    return _exit_codes.get(int(pid))
+
+
+def launch_failed(pid, started_at: float, now: Optional[float] = None) -> Optional[int]:
+    """The exit code when a launched app ended non-zero within LAUNCH_SETTLE_S of starting, else None."""
+    code = exit_code(pid)
+    if code is None or code == 0:
+        return None
+    ended = time.time() if now is None else now
+    return code if ended - started_at <= LAUNCH_SETTLE_S + 2 else None   # +2: the poll interval and a slow scan
 
 
 def _process_name(pid: int) -> Optional[str]:
@@ -147,6 +182,9 @@ def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> 
     guard against PID reuse: another python.exe is not ours."""
     if not pid:
         return False
+    ours = _poll_child(int(pid))   # our own child: its handle is exact and instant, and the PID can't be reused
+    if ours is not None:
+        return ours
     if created:
         now = _process_created(int(pid))   # None: gone or unreadable, the checks below decide
         if now is not None and now != created:
@@ -471,6 +509,8 @@ def _stop_locked(app_id_n, action_name):
         child = _children.pop(int(pid), None)
         if child is not None:
             child.poll()  # reap so Popen does not warn about a running child
+    if pid:
+        _exit_codes.pop(int(pid), None)   # a user's Stop is not a failed launch
     if k in procs:
         del procs[k]
     _save_procs(procs)

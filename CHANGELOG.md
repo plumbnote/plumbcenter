@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Fixed
+- Update reinstalls an app's dependencies when it was set up (it has a `.venv`), so a release that adds one
+  (1.3.0 added `plumbnote-common`) no longer fails at Launch with `ModuleNotFoundError`.
+- When an app has a desktop build in `%LOCALAPPDATA%\Programs` as well as a checkout, Update also updates
+  that build (download, SHA-256 check, swap), and the card and the Updates page show its version: it is
+  the one Launch opens.
+- An app that exits with an error within about 5 seconds of Launch shows a red notice with View log,
+  instead of failing silently.
+- A card's Running and Stop state, and the header's "N running", follow the same process table as the
+  Processes page and update within 2 seconds when an app closes. The first click on a card after
+  switching windows is no longer lost.
+- The footer "? Guide" is a button, and the guided tours open once on first run.
+- The Anthropic default model is `claude-sonnet-5-5`.
+- `install.ps1` prints download progress, and the exe smoke test removes its `%TEMP%\plumbcenter-smoke-*`
+  folder.
+
+### Added
+- Updates: **Update all** updates every installed app with a newer release, one at a time. Each row shows
+  Queued, Working, Done or Failed, one notice sums it up, and the Apps cards refresh after each update.
+
 ## [1.3.0] - 2026-12-13
 
 ### Upgrade notes

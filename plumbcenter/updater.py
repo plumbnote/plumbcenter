@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from . import __version__, installer
-from .discovery import AppStatus, scan
+from .discovery import AppStatus, find_checkout, hub_root, scan
 from .registry import GITHUB_OWNER, REGISTRY, get_app
 
 __all__ = [
@@ -223,8 +223,10 @@ def check_updates(root=None, fetcher: Optional[Fetcher] = None,
             if found:
                 targets.append((spec.id, spec.name, spec.repo, True, found[2], found[0]))
                 continue
-        targets.append((spec.id, spec.name, spec.repo, bool(st and st.installed), st.version if st else None,
-                        "checkout" if st and st.installed else ""))
+        # With a desktop build next to the checkout, Launch runs the build: compare its version.
+        current = (st.launch_version or st.version) if st else None
+        source = ("desktop" if st.launch_version else "checkout") if st and st.installed else ""
+        targets.append((spec.id, spec.name, spec.repo, bool(st and st.installed), current, source))
 
     out: List[UpdateStatus] = []
     for app_id, name, repo, installed, current, source in targets:
@@ -431,7 +433,7 @@ def load_cache(path=None) -> Dict[str, Any]:
 
 def cached_rows(statuses: List[AppStatus]) -> Dict[str, Dict[str, Any]]:
     """Cached rows by app id, without those for a version the checkout no longer has (updated since)."""
-    versions = {s.id: s.version for s in statuses}
+    versions = {s.id: s.launch_version or s.version for s in statuses}
     return {r["app_id"]: r for r in load_cache().get("statuses", [])
             if r.get("current") == versions.get(r["app_id"])}
 
@@ -480,7 +482,46 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
         target = f"the last known release {tag}" if tag else "the default branch"
         notice = f"Could not check for a release ({exc}); using {target}."
     res = (installer.install if not status.installed else installer.update)(app_id, root=root, tag=tag)
+    problems: List[str] = []
+    if status.installed and res.get("action") == "updated":
+        problems += _reinstall_dependencies(app_id, root)
+    if status.app_path and status.launch_version is not None:   # Launch runs this build, so update it too
+        desktop = _update_desktop_build(app_id, fetch)
+        if isinstance(desktop, dict):
+            res = {**res, "action": "updated", "desktop": desktop.get("ref")}
+        else:
+            problems += desktop
+    if problems:
+        res = {**res, "problems": problems}
+        notice = " ".join(filter(None, [notice, *problems]))
     return {**res, "notice": notice} if notice else res
+
+
+def _reinstall_dependencies(app_id: str, root=None) -> List[str]:
+    """A release may add dependencies (1.3.0 added plumbnote-common): an app that was set up gets them
+    again now, or Launch fails with ModuleNotFoundError. Returns problems, never raises."""
+    from . import runner
+    checkout = find_checkout(get_app(app_id), Path(root) if root is not None else hub_root())
+    if checkout is None or not ((checkout / ".venv").is_dir() or (checkout / "node_modules").is_dir()):
+        return []   # never set up: it runs with PlumbCenter's Python, nothing to refresh
+    try:
+        runner.setup_venv(app_id, root=root)
+    except Exception as exc:  # noqa: BLE001 - the update itself succeeded; say what to do next
+        first = str(exc).strip().splitlines()[-1:] or ["unknown error"]
+        return [f"Its dependencies could not be reinstalled ({first[0]}); click Set up."]
+    return []
+
+
+def _update_desktop_build(app_id: str, fetch: Fetcher):
+    """The outside.update result when the desktop build was replaced, else a list of problems (empty
+    when it already was the newest release)."""
+    from . import outside
+    try:
+        return outside.update(app_id, fetcher=fetch)
+    except UpdaterError as exc:
+        if "is up to date" in str(exc):
+            return []
+        return [f"The desktop build Launch opens was not updated: {exc}."]
 
 
 def _cached_release_tag(app_id: str) -> Optional[str]:

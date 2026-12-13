@@ -182,6 +182,7 @@ class MainWindow(QMainWindow):
             workspace_root=self._workspace_root,
             toast=self.toast,
             parent=self.stack,
+            on_updated=self.apps_page.refresh,
         )
         self.diagnostics_page = DiagnosticsPage(
             workspace_root=self._workspace_root,

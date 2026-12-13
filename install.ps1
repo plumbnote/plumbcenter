@@ -89,9 +89,30 @@ $Tag = "v$Version"
 if (-not $ReleaseBase) { $ReleaseBase = "https://github.com/$Repo/releases/download/$Tag" }
 $ZipName = "PlumbCenter-$Version-win64.zip"
 
+function Save-WithProgress([string]$Uri, [string]$Destination) {
+    # Invoke-WebRequest's own progress bar makes it many times slower, so print a line every 10%.
+    $response = [Net.WebRequest]::Create($Uri).GetResponse()
+    try {
+        $total = $response.ContentLength
+        $in = $response.GetResponseStream()
+        $out = [IO.File]::Create($Destination)
+        try {
+            $buffer = New-Object byte[] 262144
+            $done = 0; $next = 10
+            while (($n = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                $out.Write($buffer, 0, $n); $done += $n
+                if ($total -gt 0 -and ($done * 100 / $total) -ge $next) {
+                    Write-Host ("    {0,3}%  {1:N1} of {2:N1} MB" -f $next, ($done / 1MB), ($total / 1MB))
+                    $next += 10
+                }
+            }
+        } finally { $out.Dispose(); $in.Dispose() }
+    } finally { $response.Dispose() }
+}
+
 function Get-ReleaseFile([string]$Name, [string]$Destination) {
     if ($ReleaseBase -match '^https://') {
-        Invoke-WebRequest -UseBasicParsing -Uri "$ReleaseBase/$Name" -OutFile $Destination
+        Save-WithProgress "$ReleaseBase/$Name" $Destination
     } else {
         $source = Join-Path $ReleaseBase $Name
         if (-not (Test-Path $source)) { throw "Release file not found: $source" }

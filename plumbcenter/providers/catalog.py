@@ -37,7 +37,7 @@ PROVIDERS: Tuple[ProviderSpec, ...] = (
     ProviderSpec(
         "anthropic", "Anthropic", "cloud",
         "https://api.anthropic.com", "ANTHROPIC_API_KEY", True,
-        "claude-sonnet-4-20250514",
+        "claude-sonnet-5-5",
         "https://docs.anthropic.com/en/api/models-list",
         "anthropic",
     ),
