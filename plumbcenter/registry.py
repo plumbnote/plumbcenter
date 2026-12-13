@@ -75,11 +75,12 @@ def _terminal(module: str) -> Action:
 def _tui(module: str) -> Action:
     """A command-line app's full-screen terminal UI (its `tui` extra) in its own console window.
 
-    `cmd /k` keeps the window open afterwards, so the app's "pip install ...[tui]" hint stays
-    readable when the extra is missing; "Open in terminal" remains the fallback.
+    `cmd /c ... || pause` closes the window when the user quits, and keeps it open only when the app
+    fails (e.g. exit 3 with its "pip install ...[tui]" hint); "Open in terminal" remains the fallback.
+    runner._command_line quotes the line for cmd.exe.
     """
     # shortcut: uses cmd.exe, so Windows only, like _terminal.
-    return Action("app", "Launch", "serve", ("cmd", "/k", "{python}", "-m", module, "tui"),
+    return Action("app", "Launch", "serve", ("cmd", "/c", "{python}", "-m", module, "tui", "||", "pause"),
                   requires=("python",), console=True)
 
 

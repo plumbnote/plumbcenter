@@ -314,6 +314,18 @@ def _build_argv(action, checkout: Path) -> List[str]:
     return argv
 
 
+def _command_line(argv: List[str]):
+    """argv for Popen; a `cmd /c` line (it holds `||`) becomes one string cmd.exe parses correctly.
+
+    cmd strips the first and last quote of a /c line unless it holds exactly one quoted
+    executable with no special characters (a `(` in "Program Files (x86)" breaks that), so the
+    whole line gets one outer pair of quotes and cmd always strips just those.
+    """
+    if os.name != "nt" or len(argv) < 3 or argv[1].lower() != "/c":
+        return argv
+    return f'{subprocess.list2cmdline(argv[:2])} "{subprocess.list2cmdline(argv[2:])}"'
+
+
 def _child_env(checkout: Optional[Path] = None) -> dict:
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
@@ -390,7 +402,7 @@ def _installed_argv(app: AppSpec, action, checkout: Optional[Path]) -> Optional[
             raise RunnerError("Opening a terminal needs Windows (cmd.exe).")
         # The installed script stands in for `{python} -m <module>`; keep the action's own arguments
         # (`--help` for "Open in terminal", `tui` for "Launch").
-        return [shell, "/k", str(path), *action.argv[action.argv.index("-m") + 2:]]
+        return [shell, action.argv[1], str(path), *action.argv[action.argv.index("-m") + 2:]]
     if kind == "cli":
         if checkout is not None:
             return None
@@ -443,7 +455,7 @@ def _start_locked(app, action, checkout, argv):
         else:
             detach = {"start_new_session": True}
         out = None if console else lf
-        proc = subprocess.Popen(argv, cwd=str(checkout), stdout=out, stderr=None if console else subprocess.STDOUT,
+        proc = subprocess.Popen(_command_line(argv), cwd=str(checkout), stdout=out, stderr=None if console else subprocess.STDOUT,
                                 stdin=None if console else subprocess.DEVNULL, shell=False, env=env, **detach)
 
     # A launch that dies at once (missing dependency, bad interpreter) must say why.
