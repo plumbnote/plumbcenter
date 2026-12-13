@@ -13,6 +13,9 @@
   stylesheet names one font family, so Qt no longer scans every installed font.
 
 ### Added
+- Launch for PlumbCode and PlumbBridge: opens `plumbcode tui` / `plumbbridge tui` in a console window (also for
+  copies installed outside PlumbCenter). Set up installs their `tui` extra; without it the window shows the
+  `pip install` hint and stays open. "Open in terminal" is still there as the fallback.
 - `plumbcenter check [apps] [--demo]`: can these apps run here? One result per app as text, JSON, Markdown,
   HTML or JUnit XML (`--format`, and `--out FILE` once per report; the extension picks the format). Exits 1
   when an app fails. The JSON shape is `plumbcenter/schema/check-report.schema.json`.

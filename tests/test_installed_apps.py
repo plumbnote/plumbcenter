@@ -66,6 +66,28 @@ def test_command_line_apps_open_a_terminal():
         assert action.kind == "serve" and action.console and action.argv[:2] == ("cmd", "/k")
 
 
+@pytest.mark.parametrize("app_id", ["plumbcode", "plumbbridge"])
+def test_command_line_apps_launch_their_tui_in_a_console_that_stays_open(app_id):
+    app = get_app(app_id)
+    launch = next(a for a in app.actions if a.kind == "serve")   # the card's primary button
+    assert (launch.name, launch.label, launch.console) == ("app", "Launch", True)
+    # cmd /k keeps the window open, so "pip install ...[tui]" stays readable when the extra is missing.
+    assert launch.argv == ("cmd", "/k", "{python}", "-m", app_id, "tui")
+    assert app.extras == "tui"   # "Set up" installs Textual
+    assert app.action("terminal").argv[-1] == "--help"   # the fallback stays
+
+
+def test_installed_command_line_app_launches_tui_with_its_own_exe(local, monkeypatch):
+    exe = _touch(local / "plumbcode" / "venv" / "Scripts" / "plumbcode.exe")
+    monkeypatch.setattr(runner.shutil, "which", lambda name: "cmd.exe" if name == "cmd" else None)
+    app = get_app("plumbcode")
+    launch, terminal = runner._installed_argv(app, app.action("app"), None), runner._installed_argv(
+        app, app.action("terminal"), None)
+    assert launch[:2] == ["cmd.exe", "/k"] and launch[3:] == ["tui"]
+    assert Path(launch[2]).samefile(exe)   # macOS: case-insensitive, either spelling
+    assert terminal[-1] == "--help"
+
+
 def test_health_reports_an_external_install(local, monkeypatch, tmp_path):
     _touch(local / "PlumbGate" / "bin" / "plumbgate-gui.exe")
     assert runner.health("plumbgate", root=tmp_path / "hub")["state"] == "ok"
