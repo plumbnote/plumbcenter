@@ -162,10 +162,12 @@ def test_gui_apps_launch_without_a_console(tmp_path, monkeypatch):
         launch = spec.action("app")
         if launch is not None and not launch.console and "{python}" in launch.argv:
             assert launch.windowed, spec.id
+    if sys.platform != "win32":   # pathlib cannot fake Windows paths elsewhere
+        assert runner._windowed("/usr/bin/python3") == "/usr/bin/python3"
+        return
     scripts = tmp_path / ".venv" / "Scripts"
     scripts.mkdir(parents=True)
     (scripts / "python.exe").write_bytes(b"")
-    monkeypatch.setattr(runner.os, "name", "nt")
     assert runner._windowed(str(scripts / "python.exe")) == str(scripts / "python.exe")   # no pythonw: keep
     (scripts / "pythonw.exe").write_bytes(b"")
     assert runner._windowed(str(scripts / "python.exe")) == str(scripts / "pythonw.exe")
