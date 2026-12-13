@@ -111,7 +111,10 @@ try {
     Write-Step "Checking SHA-256"
     $expected = ([regex]::Match((Get-Content -Raw "$zipPath.sha256"), '\b[0-9a-fA-F]{64}\b')).Value.ToLowerInvariant()
     if (-not $expected) { throw "$ZipName.sha256 holds no SHA-256. Nothing was installed." }
-    $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant()
+    # .NET, not Get-FileHash: that cmdlet is missing when powershell.exe inherits PowerShell 7's module path.
+    $stream = [IO.File]::OpenRead($zipPath)
+    try { $sha = [Security.Cryptography.SHA256]::Create(); $actual = (-join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString("x2") })) }
+    finally { $stream.Dispose() }
     if ($actual -ne $expected) {
         throw "Checksum mismatch for $ZipName (expected $expected, got $actual). Nothing was installed."
     }
@@ -119,7 +122,8 @@ try {
 
     Write-Step "Unpacking"
     $unpacked = Join-Path $Work "unpacked"
-    Expand-Archive -Path $zipPath -DestinationPath $unpacked -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem   # .NET, for the same reason as the hash
+    [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $unpacked)
     # The build zips the PlumbCenter folder itself; accept a flat zip too.
     $staging = if (Test-Path (Join-Path $unpacked "PlumbCenter\PlumbCenter.exe")) { Join-Path $unpacked "PlumbCenter" } else { $unpacked }
     if (-not (Test-Path (Join-Path $staging "PlumbCenter.exe"))) { throw "The download does not contain PlumbCenter.exe. Nothing was installed." }
