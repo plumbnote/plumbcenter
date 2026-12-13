@@ -83,18 +83,22 @@ launch and Set up stop with a message saying which version is needed.
 | `plumbcenter providers set-default <app> <provider\|none>` | Per-app default provider |
 | `plumbcenter diagnostics [file.json\|file.zip]` | Write a redacted diagnostics bundle |
 
-Exit codes, the same in every Plumb app:
+## Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | Success. |
-| 1 | The check ran and found something (a broken handoff, a rejected or unconfirmed repair, a failed gate). |
-| 2 | Could not do it: wrong command line, or bad, missing, empty or corrupt input, an unknown app, or the operation or fetch failed. |
-| 3 | PlumbGate only: the call is held for approval. |
-| 4 | PlumbGate only: the call is denied. |
-| 130 | Interrupted (Ctrl+C). |
+The same table in every Plumb app:
 
-In this CLI every failure (usage error, unknown app, failed install, update or run) exits `2`; `1` is not used.
+| Code | Meaning | In PlumbCenter |
+|---|---|---|
+| 0 | Success; nothing wrong found | The command did what it says |
+| 1 | Ran fine, and the result is negative | A safety check refused: uninstall would delete your work or ignored files, update of a dirty, detached or foreign checkout, run/start/setup of a checkout whose origin is not official, the app is already running, you answered "no" at the prompt; `providers health` found a provider down |
+| 2 | Usage, configuration or input error | Bad flags, unknown app, provider or action, app not installed (or already installed), a release tag that does not exist, an invalid `providers.json` or base URL |
+| 3 | Runtime or environment error | Network, `git clone`/`fetch` failures, git, Python, npm or another tool missing, the credential store failing, a timeout, an unexpected internal error |
+| 130 | Interrupted (Ctrl+C) | |
+
+`plumbcenter run <app> [action]` passes the app's own exit code through when the action fails (the
+Plumb apps use this same table), and exits 3 when the action timed out or was killed by a signal.
+`update --all` exits with the highest code of the apps that failed. Errors are one line on stderr;
+`--debug` or `PLUMB_DEBUG=1` adds the traceback for unexpected errors.
 
 ## Providers
 

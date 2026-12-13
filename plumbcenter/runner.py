@@ -24,7 +24,9 @@ __all__ = ["RunnerError", "state_dir", "run_action", "start", "stop",
 
 
 class RunnerError(Exception):
-    pass
+    def __init__(self, message: str = "", exit_code: int = 3) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code   # README "Exit codes": 1 refused by a safety check, 2 bad input, 3 runtime
 
 
 def state_dir() -> Path:
@@ -160,7 +162,7 @@ def _check_installed(app: AppSpec, root) -> Path:
     r = root if root is not None else hub_root()
     checkout = find_checkout(app, Path(r))
     if checkout is None:
-        raise RunnerError("not installed")
+        raise RunnerError("not installed", exit_code=2)
     # Only run code cloned from the official repository: any folder with the right name under
     # the root (e.g. a stranger's "plumbgate" next to a source clone) must not be executed.
     try:
@@ -169,16 +171,16 @@ def _check_installed(app: AppSpec, root) -> Path:
         problem = f"{app.id}: {exc}"
     if problem:
         raise RunnerError(f"{problem}. PlumbCenter only runs, starts and sets up checkouts of the "
-                          "official repository; if you trust this folder, run it yourself.")
+                          "official repository; if you trust this folder, run it yourself.", exit_code=1)
     return checkout
 
 
 def _validate_action(app: AppSpec, action_name: str, kind: str):
     action = app.action(action_name)
     if action is None:
-        raise RunnerError(f"unknown action: {action_name}")
+        raise RunnerError(f"unknown action: {action_name}", exit_code=2)
     if action.kind != kind:
-        raise RunnerError(f"action {action_name} is not {kind}")
+        raise RunnerError(f"action {action_name} is not {kind}", exit_code=2)
     return action
 
 
@@ -274,7 +276,7 @@ def _kill_tree(proc: "subprocess.Popen") -> None:
 def run_action(app_id, action_name, root=None, timeout=120):
     app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
     if app is None:
-        raise RunnerError(f"unknown app: {app_id}")
+        raise RunnerError(f"unknown app: {app_id}", exit_code=2)
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "run")
     argv = _build_argv(action, checkout)
@@ -308,7 +310,7 @@ def run_action(app_id, action_name, root=None, timeout=120):
 def start(app_id, action_name, root=None):
     app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
     if app is None:
-        raise RunnerError(f"unknown app: {app_id}")
+        raise RunnerError(f"unknown app: {app_id}", exit_code=2)
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "serve")
     argv = _build_argv(action, checkout)
@@ -322,7 +324,7 @@ def _start_locked(app, action, checkout, argv):
     if k in procs:
         rec = procs[k]
         if _is_alive(rec.get("pid", 0), rec.get("exe"), rec.get("created")):
-            raise RunnerError("already running")
+            raise RunnerError("already running", exit_code=1)
         # stale: remove
         del procs[k]
 
@@ -478,7 +480,7 @@ def open_app(app_id, root=None):
     app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
     app = get_app(app_id_n)
     if app is None:
-        raise RunnerError(f"unknown app: {app_id}")
+        raise RunnerError(f"unknown app: {app_id}", exit_code=2)
     # if a served app is running, open its launch link (token included) or plain URL
     for rec in _load_procs().values():
         if rec.get("app") != app_id_n or not _is_alive(rec.get("pid"), rec.get("exe"), rec.get("created")):
@@ -525,7 +527,7 @@ def setup_venv(app_id, root=None) -> dict:
     """
     app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
     if app is None:
-        raise RunnerError(f"unknown app: {app_id}")
+        raise RunnerError(f"unknown app: {app_id}", exit_code=2)
     checkout = _check_installed(app, root)
 
     def _step(argv, timeout, what):

@@ -89,7 +89,7 @@ started, seen as running, then stopped.
 Commands: `list` (table; `--json`), `info <app>`, `install <app>`, `update <app|--all>`,
 `run <app> [action]` (default action `demo`), `start <app> [action]`, `stop <app> [action]`,
 `ps`, `logs <app> [action]`, `open <app>`, `serve [--port 8765]`. Global `--root DIR`.
-Exit codes (shared by all Plumb apps): 0 ok, 1 a check ran and found something (not used by this CLI), 2 could not do it (usage, unknown app, failed command), 130 interrupted. Errors print one line to stderr, no traceback.
+Exit codes (shared by all Plumb apps, README "Exit codes"): 0 ok, 1 ran fine but the result is negative (a safety check refused, a provider is down), 2 usage or input error, 3 runtime error (network, git, missing tool, internal), 130 interrupted; `run` passes the app's own code through. Errors print one line to stderr, no traceback unless `--debug` / `PLUMB_DEBUG=1`.
 `list` also shows GitHub stars/release only with `--remote` (default offline and fast).
 
 ## web.py + static UI (worker-2, wave 2)
