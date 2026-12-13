@@ -34,6 +34,7 @@ class AppStatus:
     actions: List[str]
     app_path: Optional[str] = None   # an install outside the workspace (desktop build, pip/pipx/venv)
     start_menu: Optional[bool] = None   # has a Start Menu shortcut (Windows only, else None)
+    launch_version: Optional[str] = None   # version of the desktop build Launch runs, when there is one
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -206,7 +207,17 @@ def _status_for(app: AppSpec, root: Path) -> AppStatus:
         actions=[a.name for a in app.actions],
         app_path=str(found) if (found := find_installed(app)) else None,
         start_menu=_has_shortcut(app),
+        launch_version=_desktop_version(app, found),
     )
+
+
+def _desktop_version(app: AppSpec, found: Optional[Path]) -> Optional[str]:
+    """A desktop build always wins at Launch (runner._installed_argv), so its version is the one the
+    user sees, even when a checkout of another version sits in the workspace."""
+    if found is None or launcher_kind(app, found) != "desktop":
+        return None
+    from .outside import installed_version   # late: outside imports this module
+    return installed_version(app, "desktop", found.parent)
 
 
 def _has_shortcut(app: AppSpec) -> Optional[bool]:

@@ -305,9 +305,13 @@ class AppCard(QFrame):
                 self.health_badge.set_badge("Not installed", "neutral", "Not cloned in workspace")
 
         # Version badge
-        if status.installed and status.version:
-            ver_text = status.version if status.version.startswith("v") else f"v{status.version}"
-            self.version_badge.set_badge(ver_text, "neutral", f"Commit {status.commit or 'unknown'}")
+        # The version Launch runs: a desktop build wins over the checkout (runner._installed_argv).
+        shown = status.launch_version or (status.version if status.installed else None)
+        if shown:
+            ver_text = shown if shown.startswith("v") else f"v{shown}"
+            tip = (f"Desktop build in {status.app_path} (Launch opens this one)" if status.launch_version
+                   else f"Commit {status.commit or 'unknown'}")
+            self.version_badge.set_badge(ver_text, "neutral", tip)
             self.version_badge.setVisible(True)
         else:
             self.version_badge.setVisible(False)
@@ -327,6 +331,18 @@ class AppCard(QFrame):
             self.provider_btn.setText("AI: Default")
 
         self._apply_visibility(installed=status.installed)
+
+    def set_running(self, running_proc: Optional[Dict[str, Any]]) -> None:
+        """Running/Stop from a process-table poll, without rescanning the workspace."""
+        self._running_action = running_proc.get("action") if running_proc else None
+        self._running_url = running_proc.get("url") if running_proc else None
+        self.running_badge.setVisible(bool(self._running_action))
+        if self._running_url:
+            self.running_badge.setToolTip(f"Running at {self._running_url}")
+        if self._status is not None:
+            if not self._busy:
+                self._refresh_meta()
+            self._apply_visibility(installed=self._status.installed)
 
     def _refresh_meta(self) -> None:
         status = self._status

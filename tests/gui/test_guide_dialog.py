@@ -21,7 +21,7 @@ def test_question_mark_opens_the_guide_and_tours_drive_the_window(qapp, isolated
     win.activateWindow()
     wait_for_background()
     try:
-        assert "?  Guide" in win.status_hint_label.text() and "F1" in win.status_hint_label.toolTip()
+        assert win.guide_button.text() == "?  Guide" and "F1" in win.status_hint_label.toolTip()
         QTest.keyClick(win, Qt.Key.Key_F1)
         dlg = win._guide_dialog
         assert isinstance(dlg, GuideDialog) and dlg.isVisible()

@@ -167,5 +167,26 @@ def install_guide(window: QWidget) -> None:
     QShortcut(QKeySequence("F1"), window).activated.connect(lambda: open_guide(window))
     hint = getattr(window, "status_hint_label", None)
     if hint is not None:
-        hint.setText(hint.text() + "  ·  ?  Guide")
         hint.setToolTip(hint.toolTip() + " · ? or F1 guided tours")
+        bar = hint.parentWidget().layout() if hint.parentWidget() is not None else None
+        if bar is not None:   # a real button in the status bar, so the mouse opens it too
+            btn = window.guide_button = QPushButton("?  Guide", hint.parentWidget())
+            btn.setProperty("variant", "ghost")
+            btn.setFlat(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setToolTip("Guided tours (? or F1)")
+            btn.setAccessibleName("Open the guide")
+            btn.clicked.connect(lambda: open_guide(window))
+            bar.insertWidget(bar.indexOf(hint) + 1, btn)
+
+
+FIRST_RUN_KEY = "guide/first_run_shown"
+
+
+def show_guide_on_first_run(window: QWidget, settings) -> Optional[GuideDialog]:
+    """Open the tours once, the first time PlumbCenter starts on this computer."""
+    if str(settings.value(FIRST_RUN_KEY, "")).lower() in ("1", "true"):
+        return None
+    settings.setValue(FIRST_RUN_KEY, True)
+    settings.sync()
+    return open_guide(window)

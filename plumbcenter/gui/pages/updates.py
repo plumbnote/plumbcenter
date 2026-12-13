@@ -98,13 +98,19 @@ class UpdateRow(QFrame):
         self.action_btn.clicked.connect(lambda: on_update(status.app_id))
         lay.addWidget(self.action_btn)
 
+    def set_progress(self, text: str) -> None:
+        """Queued / Working... while an update waits or runs; the page rebuilds rows when all are done."""
+        self.action_btn.setEnabled(False)
+        self.action_btn.setText(text)
+
 
 class UpdatesPage(QWidget):
     def __init__(self, workspace_root: Path, toast: ToastManager,
                  checker: Optional[Callable[..., List[Any]]] = None,
                  apply: Optional[Callable[..., Dict[str, Any]]] = None,
                  parent: Optional[QWidget] = None,
-                 cache_path: Optional[Path] = None) -> None:
+                 cache_path: Optional[Path] = None,
+                 on_updated: Optional[Callable[[], None]] = None) -> None:
         super().__init__(parent)
         self._workspace_root = Path(workspace_root)
         self._toast = toast
@@ -114,6 +120,10 @@ class UpdatesPage(QWidget):
         self._checked = False
         self._in_flight = False
         self._rows: Dict[str, UpdateRow] = {}
+        self._on_updated = on_updated      # e.g. refresh the Apps cards' versions
+        self._queue: List[str] = []         # one update at a time: two git/pip runs must not overlap
+        self._working: Optional[str] = None
+        self._batch: Optional[Dict[str, List[str]]] = None   # Update all: names that passed / failed
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 22, 24, 16)
@@ -137,6 +147,13 @@ class UpdatesPage(QWidget):
         self.check_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.check_btn.clicked.connect(self.check)
         header.addWidget(self.check_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.update_all_btn = QPushButton("Update all", self)
+        self.update_all_btn.setProperty("variant", "primary")
+        self.update_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_all_btn.setToolTip("Update every installed app that has a newer release, one after another")
+        self.update_all_btn.setEnabled(False)
+        self.update_all_btn.clicked.connect(self.update_all)
+        header.addWidget(self.update_all_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         root.addLayout(header)
 
         scroll = QScrollArea(self)
@@ -158,7 +175,7 @@ class UpdatesPage(QWidget):
             self.check()
 
     def check(self) -> None:
-        if self._in_flight:
+        if self._in_flight or self._busy():
             return
         self._in_flight = True
         self.check_btn.setEnabled(False)
@@ -194,6 +211,7 @@ class UpdatesPage(QWidget):
             row = UpdateRow(st, self._on_update, self._open_url, self)
             self._rows[st.app_id] = row
             self.list_layout.insertWidget(i, row)
+        self.update_all_btn.setEnabled(bool(self._all_targets()))
         n = sum(1 for s in statuses if s.update_available)
         errs = sum(1 for s in statuses if s.state == "error")
         if n:
@@ -207,17 +225,49 @@ class UpdatesPage(QWidget):
         if url.startswith("https://github.com/"):
             webbrowser.open(url)
 
+    def _busy(self) -> bool:
+        return self._working is not None or bool(self._queue)
+
+    def _all_targets(self) -> List[str]:
+        """Installed apps with a newer release. PlumbCenter itself is left out: it restarts to update."""
+        return [a for a, row in self._rows.items()
+                if a != updater.HUB_ID and row.status.installed and row.status.update_available]
+
+    def update_all(self) -> None:
+        targets = [a for a in self._all_targets() if a not in self._queue and a != self._working]
+        if not targets:
+            return
+        self._batch = {"ok": [], "failed": []}
+        self.update_all_btn.setEnabled(False)
+        for app_id in targets:
+            self._enqueue(app_id)
+
     def _on_update(self, app_id: str) -> None:
         row = self._rows.get(app_id)
-        if row is None:
+        if row is None or app_id in self._queue or app_id == self._working:
             return
         spec = get_app(app_id)
         if spec is not None and not row.status.installed and not _apps.confirm_runs_code(
                 self, f"Install {spec.name}", f"Download {spec.name} from GitHub?",
                 _apps._INSTALL_NOTE.format(url=spec.clone_url), "Install"):
             return
-        row.action_btn.setEnabled(False)
-        row.action_btn.setText("Working...")
+        self._enqueue(app_id)
+
+    def _enqueue(self, app_id: str) -> None:
+        self._queue.append(app_id)
+        self._rows[app_id].set_progress("Queued")
+        self.check_btn.setEnabled(False)
+        self._pump()
+
+    def _pump(self) -> None:
+        if self._working is not None:
+            return
+        if not self._queue:
+            self._finish_batch()
+            return
+        app_id = self._working = self._queue.pop(0)
+        row = self._rows[app_id]
+        row.set_progress("Working...")
         name = row.status.name
 
         def _ok(res: Dict[str, Any]) -> None:
@@ -236,13 +286,38 @@ class UpdatesPage(QWidget):
                         os.startfile(str(folder))  # type: ignore[attr-defined]
                 except OSError:
                     pass
+            elif self._batch is not None:
+                self._batch["ok"].append(name)
+                if res.get("problems"):
+                    self._toast.warning(f"{name}: {' '.join(res['problems'])}")
             else:
                 where = f" ({res['ref']} at {res['commit']})" if res.get("commit") else ""
                 self._toast.success(f"{name}: {res.get('action', 'updated')}{where} {res.get('notice') or ''}".strip())
-            self.check()
+            row.set_progress("Done")
+            if self._on_updated:
+                self._on_updated()   # the Apps cards show the new version now, not at the next scan
 
         def _err(msg: str) -> None:
+            if self._batch is not None:
+                self._batch["failed"].append(name)
             self._toast.error(f"{name}: {msg}")
-            self.check()
+            row.set_progress("Failed")
 
-        run_in_background(self._apply, app_id, root=self._workspace_root, on_success=_ok, on_error=_err)
+        def _done() -> None:
+            self._working = None
+            self._pump()
+
+        run_in_background(self._apply, app_id, root=self._workspace_root, on_success=_ok, on_error=_err,
+                          on_done=_done)
+
+    def _finish_batch(self) -> None:
+        batch, self._batch = self._batch, None
+        if batch is not None:
+            ok, failed = batch["ok"], batch["failed"]
+            if failed:
+                self._toast.error(f"Updated {len(ok)} of {len(ok) + len(failed)} apps. "
+                                  f"Failed: {', '.join(failed)}.")
+            else:
+                self._toast.success(f"Updated {len(ok)} app{'s' if len(ok) != 1 else ''}: {', '.join(ok)}")
+        self.check_btn.setEnabled(True)
+        self.check()
