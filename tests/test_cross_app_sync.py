@@ -11,6 +11,7 @@ from unittest import mock
 from plumbcenter import discovery, runner
 from plumbcenter.providers.secrets import MemoryBackend
 from plumbcenter.providers.store import ProviderStore
+from tests.test_installer import make_checkout
 
 SENTINEL = "sk-sync-SENTINEL-0123456789"
 SIBLINGS = ("plumbgate", "plumbstudio", "plumbdoctor", "plumbscout")  # apps with a demo action
@@ -29,7 +30,7 @@ class CrossAppSyncTest(unittest.TestCase):
         t = Path(self.tmp.name)
         self.root, self.home = t / "apps", t / "plumbnote-home"
         for app in SIBLINGS + ("plumbcode",):
-            (self.root / app / ".git").mkdir(parents=True)
+            make_checkout(self.root / app, app)
         for app in SIBLINGS:
             (self.root / app / "demo").mkdir()
             (self.root / app / "demo" / "run.py").write_text(STUB.format(app=app), encoding="utf-8")

@@ -13,7 +13,11 @@ Other Plumbnote apps only read it.
 - `defaults[app_id]` is the provider an app should prefer; fall back to the first enabled provider.
 - **The API key is never in this file.** Read it from the OS keyring: service `plumbnote`,
   username = the provider id (for example `openai`). On Windows without a usable keyring
-  backend, PlumbCenter uses a per-user DPAPI file in the same folder.
+  backend, PlumbCenter writes a per-user DPAPI blob (CryptProtectData, current user, UTF-8)
+  to `secrets/<id>.bin` in the same folder. `secret` says which one was used: `"keyring"` or
+  `"dpapi"`. PlumbCenter before 1.2.0 used `provider.<id>` (keyring) and
+  `secrets/provider.<id>.dpapi`; PlumbCenter 1.2.0 moves such keys to the names above the
+  first time it reads them.
 - Apps must treat a missing or malformed file as "no providers configured".
 - `version` is 1. Readers should ignore unknown fields.
 

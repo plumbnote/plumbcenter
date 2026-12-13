@@ -1,5 +1,10 @@
 # PlumbCenter MVP spec (OSS-CENTER-001)
 
+> **Historical.** This is the original build spec and is out of date: PlumbCenter now needs
+> Python 3.9+ and depends on PySide6-Essentials and keyring, `remote_state` was removed, and
+> run/start/set-up refuse checkouts whose origin is not the official repository. The README
+> and the code are the current reference.
+
 Python 3.8+, **standard library only** (matches the sibling apps), tests with `unittest`
 (`python -m unittest discover -s tests`). Windows is the primary platform; code must also
 work on POSIX. Never use `shell=True`; always pass argv lists. `plumbcenter/registry.py` and
@@ -84,7 +89,7 @@ started, seen as running, then stopped.
 Commands: `list` (table; `--json`), `info <app>`, `install <app>`, `update <app|--all>`,
 `run <app> [action]` (default action `demo`), `start <app> [action]`, `stop <app> [action]`,
 `ps`, `logs <app> [action]`, `open <app>`, `serve [--port 8765]`. Global `--root DIR`.
-Exit codes: 0 ok, 1 command failed, 2 usage/unknown app. Errors print one line to stderr, no traceback.
+Exit codes (shared by all Plumb apps): 0 ok, 1 a check ran and found something (not used by this CLI), 2 could not do it (usage, unknown app, failed command), 130 interrupted. Errors print one line to stderr, no traceback.
 `list` also shows GitHub stars/release only with `--remote` (default offline and fast).
 
 ## web.py + static UI (worker-2, wave 2)

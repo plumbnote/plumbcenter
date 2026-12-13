@@ -23,6 +23,8 @@ from .providers.catalog import PROVIDERS
 __all__ = ["Redactor", "build_bundle", "export_bundle"]
 
 _PATTERNS = (
+    # Credentials in a URL: https://user:token@host/... (git origins, proxies).
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@\"']+@"), r"\1***@"),
     (re.compile(r"(?i)\b(Basic|Bearer)\s+[^\s\"']+"), r"\1 ***"),
     (re.compile(r"#auth=[0-9A-Za-z._-]+"), "#auth=***"),
     (re.compile(r"\b(?:sk|pk|gsk|xai|rk)[-_][A-Za-z0-9_-]{12,}"), "***"),

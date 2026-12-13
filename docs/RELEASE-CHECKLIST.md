@@ -1,5 +1,7 @@
 # PlumbCenter 1.1.0 release checklist
 
+> v1.1.0 was never tagged or released; 1.2.0 is the next planned release. Kept as the checklist template.
+
 Tick each box before tagging `v1.1.0`. "Auto" items are covered by CI or `pytest`.
 
 ## Code and tests

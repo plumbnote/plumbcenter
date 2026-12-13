@@ -11,7 +11,8 @@ GITHUB_OWNER = "plumbnote"
 # Checkouts cloned before the organisation rename still point at these exact repositories
 # (GitHub redirects them). Never a whole account: new names under it are not trusted.
 LEGACY_REPOS = frozenset(f"stepan4002/{name}" for name in (
-    "plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout", "plumbstudio"))
+    "plumbbridge", "plumbcenter", "plumbcheck", "plumbcode", "plumbdoctor", "plumbgate", "plumbscout",
+    "plumbstudio"))
 
 
 @dataclass(frozen=True)
@@ -40,11 +41,12 @@ class AppSpec:
     id: str
     name: str
     tagline: str
-    stage: str                      # "released" | "preview" | "design"
+    stage: str                      # "released" | "beta" (released, the repo says Beta) | "preview" (no release)
     dir_names: Tuple[str, ...]      # candidate local directory names, first = clone target
     actions: Tuple[Action, ...] = ()
     version_file: Optional[str] = None  # JSON file with a "version" key, e.g. package.json
     extras: str = ""                # pip extras "Set up" installs, e.g. "gui" -> pip install -e .[gui]
+    uses_providers: bool = True     # reads a default provider from providers.json (README "Works with")
 
     @property
     def repo(self) -> str:
@@ -74,7 +76,7 @@ def _gui(module: str) -> Action:
 REGISTRY: Tuple[AppSpec, ...] = (
     AppSpec(
         "plumbcheck", "PlumbCheck", "Local regression tests for what your AI agent does.",
-        "released", ("plumbcheck", "plumcheck"), version_file="package.json",
+        "released", ("plumbcheck", "plumcheck"), version_file="package.json", uses_providers=False,
         actions=(
             # The PlumbCheck demo exits 1 on purpose (it demonstrates caught regressions).
             Action("demo", "Run demo", "run", ("node", "bin/plumbcheck.js", "demo"),
@@ -86,24 +88,24 @@ REGISTRY: Tuple[AppSpec, ...] = (
         ),
     ),
     AppSpec("plumbcode", "PlumbCode", "Hand a coding task between AI subscriptions in one Git workspace.",
-            "released", ("plumbcode",),
+            "beta", ("plumbcode",),
             actions=(Action("demo", "Run demo", "run", ("{python}", "-m", "plumbcode", "demo"),
                             requires=("python",)),)),
     AppSpec("plumbdoctor", "PlumbDoctor", "Failure diagnosis for automation workflows.",
             "released", ("plumbdoctor",), extras="gui,ai",
             actions=(_gui("plumbdoctor.gui.app"), _demo())),
     AppSpec("plumbgate", "PlumbGate", "An approval policy for agent tool calls.",
-            "released", ("plumbgate",), extras="gui",
+            "beta", ("plumbgate",), extras="gui",
             actions=(_gui("plumbgate.gui"), _demo())),
     AppSpec("plumbscout", "PlumbScout", "Structured extraction and change detection.",
-            "released", ("plumbscout",),
+            "released", ("plumbscout",), uses_providers=False,
             actions=(_gui("plumbscout.gui"), _demo())),
     AppSpec("plumbstudio", "PlumbStudio", "A draft and approval workflow for marketing teams.",
-            "released", ("plumbstudio",), extras="gui",
+            "beta", ("plumbstudio",), extras="gui",
             actions=(_gui("plumbstudio.ui.app"), _demo())),
     # A CLI and MCP stdio server, no window: "tools" lists the demo fixture's tool definitions.
     AppSpec("plumbbridge", "PlumbBridge", "OpenAPI operations as agent tools (local MCP server).",
-            "preview", ("plumbbridge",),
+            "preview", ("plumbbridge",), uses_providers=False,
             actions=(Action("tools", "List demo tools", "run",
                             ("{python}", "-m", "plumbbridge", "tools", "demo/fixture.json"),
                             requires=("python",)),

@@ -35,12 +35,25 @@ def test_save_preserves_keys_owned_by_other_apps(tmp_path):
     assert not list(tmp_path.glob("*.tmp"))
 
 
-@pytest.mark.parametrize("content", ["", "not json", "[1,2]", '{"theme": "neon"}', '{"theme": 5}'])
-def test_bad_files_are_ignored_not_fatal(tmp_path, content):
+@pytest.mark.parametrize("content", ["", '{"theme": "neon"}', '{"theme": 5, "plumbgate": {"x": 1}}'])
+def test_a_bad_theme_value_is_repaired_and_other_keys_kept(tmp_path, content):
     (tmp_path / "settings.json").write_text(content, encoding="utf-8")
     assert shared_settings.load_theme(tmp_path) is None
-    assert shared_settings.save_theme("dark", tmp_path) is True      # repaired on next write
+    assert shared_settings.save_theme("dark", tmp_path) is True
     assert shared_settings.load_theme(tmp_path) == "dark"
+    if "plumbgate" in content:
+        assert shared_settings.read_settings(tmp_path)["plumbgate"] == {"x": 1}
+
+
+@pytest.mark.parametrize("content", ['{"plumbstudio": {"zoom": 3}, "theme": "dark",', "not json", "[1,2]"])
+def test_an_unparseable_file_is_never_overwritten(tmp_path, content):
+    # A half-written or hand-edited file may hold every other app's keys: refuse, do not wipe.
+    path = tmp_path / "settings.json"
+    path.write_text(content, encoding="utf-8")
+    assert shared_settings.load_theme(tmp_path) is None
+    assert shared_settings.save_theme("light", tmp_path) is False
+    assert path.read_text(encoding="utf-8") == content
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_invalid_theme_rejected_and_unwritable_home_returns_false(tmp_path):

@@ -206,21 +206,12 @@ class DiagnosticsPage(QWidget):
                 "workspace": str(root_path),
             }
             statuses = discovery.scan(root_path)
-            health_fn = getattr(runner, "health", None)
             rows = []
             for st in statuses:
-                if callable(health_fn):
-                    try:
-                        h = health_fn(st.id, root=root_path)
-                    except Exception as exc:  # noqa: BLE001
-                        h = {"state": "error", "reasons": [str(exc)]}
-                else:
-                    if not st.installed:
-                        h = {"state": "missing", "reasons": ["Not installed in workspace"]}
-                    elif st.dirty:
-                        h = {"state": "warn", "reasons": ["Uncommitted git changes"]}
-                    else:
-                        h = {"state": "ok", "reasons": [st.path or "Installed"]}
+                try:
+                    h = runner.health(st.id, root=root_path)
+                except Exception as exc:  # noqa: BLE001 - one bad checkout must not blank the report
+                    h = {"state": "error", "reasons": [str(exc)]}
                 rows.append({"status": st, "health": h})
             return {"env": env, "apps": rows}
 

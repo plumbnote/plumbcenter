@@ -17,7 +17,8 @@ def test_mainwindow_builds_and_navigates(qapp, isolated_settings, temp_workspace
     wait_for_background()
 
     try:
-        assert win.windowTitle().startswith("PlumbCenter")
+        # Qt appends the application display name, so the title must not repeat it.
+        assert win.windowTitle() == "Plumbnote Desktop Hub"
         assert len(win.nav_buttons) == len(NAV_ITEMS) == 6
         assert win.stack.currentWidget() is win.apps_page
 

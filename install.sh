@@ -12,7 +12,7 @@ set -eu
 
 REPO="${PLUMBCENTER_REPO:-plumbnote/plumbcenter}"
 REF="${PLUMBCENTER_REF:-main}"
-ASSET_URL="${PLUMBCENTER_ARCHIVE_URL:-https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz}"
+ASSET_URL="${PLUMBCENTER_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBCENTER_SOURCE:-}"
 DRY_RUN="${PLUMBCENTER_INSTALL_DRY_RUN:-0}"
 

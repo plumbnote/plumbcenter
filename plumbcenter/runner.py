@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import os
@@ -14,6 +15,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import installer
 from .registry import AppSpec, get_app
 from .discovery import default_state_dir, hub_root, find_checkout
 
@@ -50,6 +52,38 @@ def _save_procs(data: dict) -> None:
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, p)
+
+
+@contextlib.contextmanager
+def _procs_lock(wait: float = 10.0):
+    """Serialise read-modify-write of processes.json across GUI threads and CLI processes,
+    so one writer never drops another's record (and orphans a running app)."""
+    d = state_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    lock = d / "processes.lock"
+    deadline = time.time() + wait
+    while True:
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except (FileExistsError, PermissionError):   # Windows: PermissionError while a delete is pending
+            try:
+                if time.time() - lock.stat().st_mtime > 60:   # left by a crashed process; holders take < 10 s
+                    lock.unlink()
+                    continue
+            except OSError:
+                pass
+            if time.time() > deadline:
+                raise RunnerError(f"the process table is busy ({lock}); try again")
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        os.close(fd)
+        try:
+            lock.unlink()
+        except OSError:
+            pass
 
 
 def _key(app_id: str, action_name: str) -> str:
@@ -127,6 +161,15 @@ def _check_installed(app: AppSpec, root) -> Path:
     checkout = find_checkout(app, Path(r))
     if checkout is None:
         raise RunnerError("not installed")
+    # Only run code cloned from the official repository: any folder with the right name under
+    # the root (e.g. a stranger's "plumbgate" next to a source clone) must not be executed.
+    try:
+        problem = installer.origin_problem(app, checkout)
+    except installer.InstallError as exc:
+        problem = f"{app.id}: {exc}"
+    if problem:
+        raise RunnerError(f"{problem}. PlumbCenter only runs, starts and sets up checkouts of the "
+                          "official repository; if you trust this folder, run it yourself.")
     return checkout
 
 
@@ -157,12 +200,46 @@ def _base_python() -> str:
     return sys.executable
 
 
+def _required_python(checkout: Path):
+    """(major, minor) floor from the app's pyproject ``requires-python``, or None."""
+    # shortcut: reads only a ">=X.Y" floor, other specifiers are ignored; upgrade to
+    # packaging.specifiers if an app ever caps its Python version.
+    try:
+        text = (checkout / "pyproject.toml").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(r"requires-python\s*=\s*[\"'][^\"']*?>=\s*(\d+)\.(\d+)", text)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _check_python_version(python: str, checkout: Path) -> None:
+    """Refuse up front when ``python`` is older than the app needs, instead of a traceback later."""
+    need = _required_python(checkout)
+    if need is None:
+        return
+    if python == sys.executable:
+        have = tuple(sys.version_info[:2])
+    else:
+        try:
+            out = subprocess.run([python, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                                 capture_output=True, text=True, timeout=30)
+            have = tuple(int(x) for x in out.stdout.strip().split("."))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return   # cannot tell: let the app report its own error
+    if have < need:
+        raise RunnerError(f"{checkout.name} needs Python {need[0]}.{need[1]} or newer, but {python} is "
+                          f"Python {have[0]}.{have[1]}. Install a newer Python, then click Set up "
+                          "(it builds the app's .venv with the Python PlumbCenter finds first).")
+
+
 def _build_argv(action, checkout: Path) -> List[str]:
     """Registry argv with {python} expanded and the executable resolved to a full path."""
     for req in action.requires:
         if req != "python" and shutil.which(req) is None:
             raise RunnerError(f"missing required executable: {req}. Install it and make sure it is on PATH.")
     python = _app_python(checkout) if "{python}" in action.argv else None
+    if python:
+        _check_python_version(python, checkout)
     argv = [python if tok == "{python}" else tok for tok in action.argv]
     if argv[0] != python:
         resolved = shutil.which(argv[0])
@@ -182,6 +259,18 @@ def _child_env(checkout: Optional[Path] = None) -> dict:
     return env
 
 
+def _kill_tree(proc: "subprocess.Popen") -> None:
+    """Kill a process and its children (a venv python.exe on Windows is a launcher)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
+    else:
+        import signal
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            proc.kill()
+
+
 def run_action(app_id, action_name, root=None, timeout=120):
     app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
     if app is None:
@@ -190,36 +279,30 @@ def run_action(app_id, action_name, root=None, timeout=120):
     action = _validate_action(app, action_name, "run")
     argv = _build_argv(action, checkout)
     start_t = time.time()
+    proc = subprocess.Popen(
+        argv, cwd=str(checkout), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+        encoding="utf-8", errors="replace", shell=False, env=_child_env(checkout),
+        start_new_session=(os.name != "nt"),
+    )
     try:
-        proc = subprocess.run(
-            argv, cwd=str(checkout), capture_output=True, encoding="utf-8", errors="replace",
-            timeout=timeout, shell=False, env=_child_env(checkout),
-        )
-        output = (proc.stdout or "") + (proc.stderr or "")
-        if len(output) > 65536:
-            output = output[-65536:]
-        duration = time.time() - start_t
-        ok = proc.returncode in (action.ok_exit_codes or (0,))
-        return {
-            "ok": bool(ok),
-            "exit_code": int(proc.returncode),
-            "output": output,
-            "duration_s": float(duration),
-        }
-    except subprocess.TimeoutExpired as e:
-        output = ""
-        if e.stdout:
-            output += e.stdout if isinstance(e.stdout, str) else e.stdout.decode("utf-8", "replace")
-        if e.stderr:
-            output += e.stderr if isinstance(e.stderr, str) else e.stderr.decode("utf-8", "replace")
-        if len(output) > 65536:
-            output = output[-65536:]
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)   # proc.kill() alone would leave the real interpreter running
+        out, err = proc.communicate()
+        output = _output_tail((out or "") + (err or ""))
         return {
             "ok": False,
             "exit_code": -1,
             "output": output + "\ntimed out" if output else "timed out",
             "duration_s": float(time.time() - start_t),
         }
+    ok = proc.returncode in (action.ok_exit_codes or (0,))
+    return {
+        "ok": bool(ok),
+        "exit_code": int(proc.returncode),
+        "output": _output_tail((out or "") + (err or "")),
+        "duration_s": float(time.time() - start_t),
+    }
 
 
 def start(app_id, action_name, root=None):
@@ -229,7 +312,11 @@ def start(app_id, action_name, root=None):
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "serve")
     argv = _build_argv(action, checkout)
+    with _procs_lock():
+        return _start_locked(app, action, checkout, argv)
 
+
+def _start_locked(app, action, checkout, argv):
     procs = _load_procs()
     k = _key(app.id, action.name)
     if k in procs:
@@ -296,14 +383,21 @@ def start(app_id, action_name, root=None):
 
 
 def stop(app_id, action_name):
+    """Stop a serve action. ``was_running`` is False when there was nothing of ours to stop."""
     app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
+    with _procs_lock():
+        return _stop_locked(app_id_n, action_name)
+
+
+def _stop_locked(app_id_n, action_name):
     procs = _load_procs()
     k = _key(app_id_n, action_name)
     rec = procs.get(k)
     if rec is None:
-        return {"app": app_id_n, "action": action_name, "stopped": True}
+        return {"app": app_id_n, "action": action_name, "stopped": True, "was_running": False}
     pid, exe, created = rec.get("pid"), rec.get("exe"), rec.get("created")
-    if pid and _is_alive(pid, exe, created):
+    was_running = bool(pid and _is_alive(pid, exe, created))
+    if was_running:
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
         else:
@@ -324,7 +418,7 @@ def stop(app_id, action_name):
     if k in procs:
         del procs[k]
     _save_procs(procs)
-    return {"app": app_id_n, "action": action_name, "stopped": True}
+    return {"app": app_id_n, "action": action_name, "stopped": True, "was_running": was_running}
 
 
 def restart(app_id, action_name, root=None):
@@ -334,6 +428,11 @@ def restart(app_id, action_name, root=None):
 
 
 def status(app_id=None):
+    with _procs_lock():
+        return _status_locked(app_id)
+
+
+def _status_locked(app_id):
     procs = _load_procs()
     result = []
     changed = False
@@ -419,7 +518,9 @@ def setup_venv(app_id, root=None) -> dict:
     """Give the app its own dependencies: ``<checkout>/.venv`` + ``pip install -e .[extras]``
     (or ``-r requirements.txt``), and ``npm ci --ignore-scripts`` when it has a package-lock.json.
 
-    No shell, and npm runs no lifecycle scripts.
+    No shell. This trusts the app and its dependency graph: pip resolves unpinned packages from
+    PyPI and runs their build backends, and the app's own code runs later. ``--ignore-scripts``
+    only skips npm lifecycle scripts at install time.
     Raises ``RunnerError`` when the app is unknown, not installed, or a command fails.
     """
     app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
@@ -448,6 +549,7 @@ def setup_venv(app_id, root=None) -> dict:
     try:
         if pip_args is not None or not (checkout / "package-lock.json").is_file():
             path = checkout / ".venv"
+            _check_python_version(_base_python(), checkout)
             _step([_base_python(), "-m", "venv", str(path)], 180, "venv creation")
             message = "Virtual environment ready"
             if pip_args is not None:
@@ -478,7 +580,8 @@ def setup_venv(app_id, root=None) -> dict:
 def health(app_id, root=None) -> dict:
     """``{"state": "ok|warn|error|missing", "reasons": [...]}``.
 
-    Checks install, a clean git worktree, required executables on PATH, and a ``.venv``.
+    Checks install, a clean git worktree, required executables on PATH (Python included), and
+    for Node apps whether ``node_modules`` exists.
     """
     app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
     if app is None:
@@ -490,6 +593,11 @@ def health(app_id, root=None) -> dict:
 
     warnings = []
     errors = []
+    try:   # the card must not say "Healthy" for a folder Launch will refuse to run
+        if installer.origin_problem(app, checkout):
+            errors.append("not a checkout of the official repository")
+    except installer.InstallError as exc:
+        errors.append(str(exc))
     status_text = _run_git_status(checkout)
     if status_text is None:
         warnings.append("git status unavailable")
@@ -502,7 +610,12 @@ def health(app_id, root=None) -> dict:
             if req not in seen:
                 seen.append(req)
     for req in seen:
-        if shutil.which(req) is None and not (req == "python" and sys.executable):
+        if req == "python":
+            try:
+                _check_python_version(_app_python(checkout), checkout)   # the packaged exe has no Python of its own
+            except RunnerError as exc:
+                errors.append("missing executable: python" if "not found" in str(exc) else str(exc))
+        elif shutil.which(req) is None:
             errors.append(f"missing executable: {req}")
 
     if (checkout / "package-lock.json").is_file() and not (checkout / "node_modules").is_dir():

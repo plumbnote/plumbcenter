@@ -12,6 +12,7 @@ from pathlib import Path
 from plumbcenter.registry import AppSpec, Action
 from plumbcenter import runner
 from plumbcenter.runner import RunnerError
+from tests.test_installer import make_checkout
 
 
 def _fake_app(checkout: Path) -> AppSpec:
@@ -33,9 +34,7 @@ class TestRunner(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.root = self.tmp / "hub"
         self.root.mkdir()
-        self.appdir = self.root / "fakeapp"
-        self.appdir.mkdir()
-        (self.appdir / ".git").mkdir()
+        self.appdir = make_checkout(self.root / "fakeapp", "fakeapp")
         self.app = _fake_app(self.appdir)
         # monkeypatch get_app
         self._orig_get_app = runner.get_app

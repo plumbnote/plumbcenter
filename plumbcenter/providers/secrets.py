@@ -1,7 +1,9 @@
 """Secret storage for provider API keys.
 
 Keys never belong in JSON, logs, QSettings, exceptions, or test output.
-Service name is ``plumbnote``. Account names are ``provider.<id>``.
+Service name is ``plumbnote``. Account names are the bare provider id (``openai``), as
+docs/PROVIDERS-CONTRACT.md says and PlumbDoctor/PlumbStudio read. Before 1.2.0 PlumbCenter
+used ``provider.<id>``; ProviderStore migrates those on first read.
 """
 
 from __future__ import annotations
@@ -67,6 +69,8 @@ class MemoryBackend:
 class KeyringBackend:
     """OS keyring (Windows Credential Manager, macOS Keychain, Secret Service)."""
 
+    kind = "keyring"   # written to providers.json "secret" so readers know where to look
+
     def __init__(self, service: str = SERVICE_NAME) -> None:
         self.service = service
 
@@ -103,19 +107,29 @@ class KeyringBackend:
 class DpapiFileBackend:
     """Per-user DPAPI file fallback (Windows CryptProtectData, current user only).
 
-    Blobs live in ``PLUMBNOTE_HOME/secrets/``. CryptProtectData is called without
-    CRYPTPROTECT_LOCAL_MACHINE, so only the current Windows user can decrypt.
+    Blobs live in ``PLUMBNOTE_HOME/secrets/<name>.bin`` (the name PlumbDoctor and PlumbStudio
+    read). A ``<name>.dpapi`` file written before 1.2.0 is renamed to ``<name>.bin`` when read,
+    and removed when a new value is saved.
+    CryptProtectData is called without CRYPTPROTECT_LOCAL_MACHINE, so only the current
+    Windows user can decrypt.
     """
+
+    kind = "dpapi"
 
     def __init__(self, home=None) -> None:
         self.home = _home(home)
         self.directory = self.home / "secrets"
 
-    def _path(self, name: str) -> Path:
-        return self.directory / f"{_safe_filename(name)}.dpapi"
+    def _path(self, name: str, suffix: str = ".bin") -> Path:
+        return self.directory / f"{_safe_filename(name)}{suffix}"
 
     def get(self, name: str) -> Optional[str]:
-        path = self._path(name)
+        path, old = self._path(name), self._path(name, ".dpapi")
+        if not path.is_file() and old.is_file():
+            try:   # same blob, new name; one atomic rename, so readers of .bin see it too
+                os.replace(old, path)
+            except OSError:
+                path = old
         if not path.is_file():
             return None
         blob = path.read_bytes()
@@ -125,16 +139,20 @@ class DpapiFileBackend:
         blob = _dpapi_protect(value.encode("utf-8"))
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self._path(name)
-        tmp = path.with_suffix(".dpapi.tmp")
+        tmp = path.with_suffix(".bin.tmp")
         tmp.write_bytes(blob)
         os.replace(tmp, path)
+        try:   # a rotated key must not survive in a pre-1.2.0 file (PlumbStudio reads .dpapi first)
+            self._path(name, ".dpapi").unlink()
+        except FileNotFoundError:
+            pass
 
     def delete(self, name: str) -> None:
-        path = self._path(name)
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            return
+        for path in (self._path(name), self._path(name, ".dpapi")):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def _require_windows() -> None:

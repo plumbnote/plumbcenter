@@ -199,9 +199,11 @@ class ProcessesPage(QWidget):
         sel = self.selected()
         if sel is None:
             self.log_title.setText("Log")
+            self.log.setPlaceholderText("Select a process to tail its log.")
             self.log.clear()
             return
         self.log_title.setText(f"Log: {sel['app']} · {sel['action']}")
+        self.log.setPlaceholderText("No output yet. Desktop apps often print nothing while they run.")
         text = runner.tail_log(sel["app"], sel["action"], lines=self.TAIL_LINES)
         if text == self.log.toPlainText():
             return

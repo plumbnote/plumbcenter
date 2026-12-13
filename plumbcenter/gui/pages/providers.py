@@ -368,11 +368,7 @@ class ProvidersPage(QWidget):
         if card is None or spec is None:
             return
 
-        try:
-            from ...providers import tester
-        except Exception:  # noqa: BLE001
-            self._toast.warning("Provider connection tester is not available yet.")
-            return
+        from ...providers import tester
 
         api_key = payload.get("api_key")
         if not api_key and self._store is not None and spec.needs_key:
