@@ -30,6 +30,7 @@ class Action:
     launch_pattern: Optional[str] = None  # regex for a private launch link (may hold a token); only used by `open`, never shown
     requires: Tuple[str, ...] = ()      # executables that must be on PATH
     console: bool = False               # opens in its own terminal window (command-line apps)
+    windowed: bool = False              # a desktop window: run with pythonw.exe, so no console opens
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ def _tui(module: str) -> Action:
 
 def _gui(module: str) -> Action:
     """Launch the app's desktop window as a tracked process (Stop / Logs work on it)."""
-    return Action("app", "Launch", "serve", ("{python}", "-m", module), requires=("python",))
+    return Action("app", "Launch", "serve", ("{python}", "-m", module), requires=("python",), windowed=True)
 
 
 REGISTRY: Tuple[AppSpec, ...] = (

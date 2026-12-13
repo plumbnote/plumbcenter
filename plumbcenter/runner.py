@@ -256,6 +256,18 @@ def _app_python(checkout: Path) -> str:
     return _base_python()
 
 
+def _windowed(python: str) -> str:
+    """pythonw.exe next to ``python`` on Windows, when there is one.
+
+    A venv's python.exe is a launcher that starts the real interpreter as its child; that child
+    gets a new, empty console even when the launcher has none (Doctor opened one beside its window).
+    """
+    if os.name != "nt":
+        return python
+    candidate = Path(python).with_name("pythonw.exe")
+    return str(candidate) if Path(python).name.lower() == "python.exe" and candidate.is_file() else python
+
+
 def _base_python() -> str:
     if getattr(sys, "frozen", False):   # packaged exe: sys.executable is PlumbCenter.exe, not Python
         found = shutil.which("python") or shutil.which("python3")
@@ -305,6 +317,8 @@ def _build_argv(action, checkout: Path) -> List[str]:
     python = _app_python(checkout) if "{python}" in action.argv else None
     if python:
         _check_python_version(python, checkout)
+        if getattr(action, "windowed", False):
+            python = _windowed(python)
     argv = [python if tok == "{python}" else tok for tok in action.argv]
     if argv[0] != python:
         resolved = shutil.which(argv[0])

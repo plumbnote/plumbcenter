@@ -101,7 +101,7 @@ function Save-WithProgress([string]$Uri, [string]$Destination) {
             $done = 0; $next = 10
             while (($n = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
                 $out.Write($buffer, 0, $n); $done += $n
-                if ($total -gt 0 -and ($done * 100 / $total) -ge $next) {
+                if ($total -gt 1MB -and ($done * 100 / $total) -ge $next) {   # not for the tiny .sha256 file
                     Write-Host ("    {0,3}%  {1:N1} of {2:N1} MB" -f $next, ($done / 1MB), ($total / 1MB))
                     $next += 10
                 }
