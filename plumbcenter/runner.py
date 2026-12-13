@@ -18,6 +18,7 @@ from typing import Dict, List, Optional
 from . import installer
 from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
 from .discovery import _is_dirty, default_state_dir, hub_root, find_checkout
+from .proc import NO_WINDOW
 
 __all__ = ["RunnerError", "state_dir", "run_action", "start", "stop",
            "status", "open_app", "tail_log", "get_app", "setup_venv", "health", "restart"]
@@ -99,7 +100,7 @@ def _process_name(pid: int) -> Optional[str]:
     """Image name of a live process (Windows only), "" if there is none, None if the check failed."""
     try:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
-                             capture_output=True, text=True, timeout=10)
+                             capture_output=True, text=True, timeout=10, **NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
@@ -248,7 +249,7 @@ def _check_python_version(python: str, checkout: Path) -> None:
     else:
         try:
             out = subprocess.run([python, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
-                                 capture_output=True, text=True, timeout=30)
+                                 capture_output=True, text=True, timeout=30, **NO_WINDOW)
             have = tuple(int(x) for x in out.stdout.strip().split("."))
         except (OSError, subprocess.SubprocessError, ValueError):
             return   # cannot tell: let the app report its own error
@@ -288,7 +289,7 @@ def _child_env(checkout: Optional[Path] = None) -> dict:
 def _kill_tree(pid: int) -> None:
     """Kill a process and its children (a venv python.exe on Windows is a launcher)."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30, **NO_WINDOW)
         return
     import signal
     for kill in (os.killpg, os.kill):   # the group first; the process alone if it has none
@@ -308,7 +309,7 @@ def run_action(app_id, action_name, root=None, timeout=120):
     proc = subprocess.Popen(
         argv, cwd=str(checkout), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
         encoding="utf-8", errors="replace", shell=False, env=_child_env(checkout),
-        start_new_session=(os.name != "nt"),
+        start_new_session=(os.name != "nt"), **NO_WINDOW
     )
     try:
         out, err = proc.communicate(timeout=timeout)
@@ -533,7 +534,7 @@ def setup_venv(app_id, root=None) -> dict:
 
     def _step(argv, timeout, what):
         proc = subprocess.run(argv, cwd=str(checkout), capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, shell=False, env=_child_env())
+                              errors="replace", timeout=timeout, shell=False, env=_child_env(), **NO_WINDOW)
         out = _output_tail((proc.stdout or "") + (proc.stderr or ""))
         if proc.returncode != 0:
             raise RunnerError(out.strip() or f"{what} failed")

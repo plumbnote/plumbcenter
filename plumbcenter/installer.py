@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from .discovery import find_checkout, hub_root
 from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
+from .proc import NO_WINDOW
 
 
 class InstallError(Exception):
@@ -45,7 +46,7 @@ def _run_git(path: Path, args: list, timeout: int = 30) -> subprocess.CompletedP
         capture_output=True,
         text=True,
         timeout=timeout,
-        env=env,
+        env=env, **NO_WINDOW
     )
 
 
