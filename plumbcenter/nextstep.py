@@ -9,8 +9,7 @@ from typing import Any, Dict, Optional
 
 from .registry import get_app
 
-# Worst first: `status` exits 1 only for "broken".
-STATES = ("broken", "not-installed", "needs-setup", "update-available", "ready")
+# States: broken, not-installed, needs-setup, update-available, ready. `status` exits 1 only for "broken".
 
 
 def _first_command(app_id: str) -> Optional[str]:

@@ -229,7 +229,7 @@ class UpdatesPage(QWidget):
                     pass
             else:
                 where = f" ({res['ref']} at {res['commit']})" if res.get("commit") else ""
-                self._toast.success(f"{name}: {res.get('action', 'updated')}{where}")
+                self._toast.success(f"{name}: {res.get('action', 'updated')}{where} {res.get('notice') or ''}".strip())
             self.check()
 
         def _err(msg: str) -> None:

@@ -1,27 +1,12 @@
 # PlumbCenter
 
-One window (and one CLI) for the Plumbnote open-source apps: see what exists, install it,
-launch it, update it, remove it, and enter your AI provider keys once for all of them.
-For anyone trying PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio or PlumbBridge.
+One window and one CLI to install, launch, update and remove the Plumbnote open-source apps
+(PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio, PlumbBridge), with your
+AI provider keys entered once for all of them.
 
-## Try it in two minutes
+## Install
 
-Needs Python 3.11+ (the hub runs on 3.9, PlumbDoctor needs 3.11) and git. No account and no API key.
-
-```sh
-pip install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
-plumbcenter list                      # the catalogue: nothing installed yet
-plumbcenter install plumbdoctor       # clone its latest release tag into ~/.plumbnote/apps
-plumbcenter status                    # each app's state and the command to run next
-plumbcenter run plumbdoctor demo      # the app's bundled demo, output in your terminal
-plumbcenter start plumbdoctor         # launch the app window; `plumbcenter ps` / `stop plumbdoctor`
-plumbcenter uninstall plumbdoctor     # asks first; refuses if the folder holds anything of yours
-plumbcenter gui                       # the same, with buttons
-```
-
-## Install (one line)
-
-**Windows PowerShell**
+**Windows (PowerShell)**
 
 ```powershell
 irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | iex
@@ -33,19 +18,47 @@ irm https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.ps1 | i
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh | sh
 ```
 
-The installer prefers `pipx`, then `uv`, then a private virtualenv. It never needs sudo or admin
-rights, does not edit your shell profile, and does not run a downloaded binary. Then launch with:
+**Any OS, with pipx**
 
 ```sh
-plumbcenter gui
+pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"
 ```
 
-The installers install PlumbCenter's `main` branch: PlumbCenter itself has no tagged release
-yet. Pin another branch or a tag with `PLUMBCENTER_REF` (shell) or `-Ref` (PowerShell).
+Needs Python 3.9+ and git. The installers use `pipx`, then `uv`, then a private virtualenv; they
+never need sudo or admin rights and do not edit your shell profile. They install the `main`
+branch: PlumbCenter has no tagged release yet (pin one later with `PLUMBCENTER_REF` or `-Ref`).
 
-Prefer to manage it yourself? `pipx install
-"plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/heads/main.tar.gz"` (or
-`pip install -e ".[dev]"` for development). There is no Windows `.exe` download yet: it will be
+## First run
+
+```sh
+plumbcenter status
+```
+
+No account, key, config or network. In under a second it lists every Plumb app, whether it is
+installed, and the one command to run next for each:
+
+```text
+app          state          next
+-----------  -------------  -------------------------------
+plumbcheck   not-installed  plumbcenter install plumbcheck
+plumbcode    not-installed  plumbcenter install plumbcode
+plumbdoctor  not-installed  plumbcenter install plumbdoctor
+...
+nothing installed yet. Try one: plumbcenter install plumbdoctor, then plumbcenter run plumbdoctor demo
+```
+
+## Next steps
+
+```sh
+plumbcenter install plumbdoctor       # clone its latest release into ~/.plumbnote/apps
+plumbcenter run plumbdoctor demo      # its bundled demo, in your terminal (no key needed)
+plumbcenter gui                       # the same, with buttons
+plumbcenter providers set-key openai  # optional: one key for every app (hidden prompt)
+```
+
+PlumbDoctor needs Python 3.11+. `plumbcenter start plumbdoctor` opens its window;
+`plumbcenter uninstall plumbdoctor` asks first and refuses if the folder holds anything of yours.
+For development: `pip install -e ".[dev]"`. There is no Windows `.exe` download yet: it will be
 attached to the first GitHub release.
 
 ![Apps page](docs/screenshots/apps-dark.png)
@@ -115,7 +128,7 @@ Plumb apps use this same table; PlumbGate adds 4, "held for human approval"), an
 action timed out or was killed by a signal.
 `update --all` exits with the highest code of the apps that failed. Errors are one line on stderr
 (`plumbcenter: error: <message>`).
-`--debug` or `PLUMB_DEBUG=1` adds the traceback for unexpected errors.
+`--debug` or `PLUMB_DEBUG=1` (any value except empty or `0`) adds the traceback for unexpected errors.
 
 ## Providers
 
@@ -193,6 +206,17 @@ sentinel `sk-test-SENTINEL`.
 - API keys are entered in the GUI or through `providers set-key` (prompt or stdin). They are never accepted as command-line arguments and are not passed to the apps the hub starts; each app reads the OS keyring itself.
 - The hub opens no network listener. Long-running apps you start (for example PlumbCheck Studio) are separate processes that choose their own port.
 - Logs can hold private launch links (PlumbCheck Studio prints a session token). The log viewer shows raw output, so do not share screenshots or copies of logs.
+
+## More from Plumbnote
+
+- **[PlumbDoctor](https://github.com/plumbnote/plumbdoctor)**: finds the first broken handoff in a failed automation run and proves the fix.
+- **[PlumbScout](https://github.com/plumbnote/plumbscout)**: watches a supplier's price list and tells you what changed.
+- **[PlumbStudio](https://github.com/plumbnote/plumbstudio)**: turns one product brief into reviewed, scheduled marketing copy, kept on your machine.
+- **[PlumbGate](https://github.com/plumbnote/plumbgate)**: allows, denies or holds an AI agent's tool call for human approval, with a tamper-evident log.
+- **[PlumbCode](https://github.com/plumbnote/plumbcode)**: when one AI coding CLI hits its limit, hands the task to the next in the same working tree.
+- **[PlumbBridge](https://github.com/plumbnote/plumbbridge)**: turns an OpenAPI description into tools an AI agent can call, as a local MCP server.
+- **[PlumbCheck](https://github.com/plumbnote/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
+- All projects: [github.com/plumbnote](https://github.com/plumbnote) · [plumbnote.com](https://plumbnote.com)
 
 ## License
 

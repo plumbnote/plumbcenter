@@ -191,9 +191,14 @@ def install(app_id: str, root: Optional[Path] = None, tag: Optional[str] = None)
 
     # Clone the repo into the first available alias dir name.
     url = clone_url_for(app)
-    result = _try_git(root, ["clone", url, app.dir_names[0]], timeout=300)
+    # `primary` did not exist before the clone (checked above), so any leftover is ours.
+    try:
+        result = _try_git(root, ["clone", url, app.dir_names[0]], timeout=300)
+    except InstallError:   # timed out after git had made the folder
+        if primary.exists():
+            _rmtree(primary)
+        raise
     if result.returncode != 0:
-        # `primary` did not exist before the clone (checked above), so a leftover is ours.
         if primary.exists():
             _rmtree(primary)
         raise InstallError(

@@ -20,6 +20,7 @@ are when each version was prepared on `main`.
 
 ### Changed
 
+- README opens with Install (one command per OS, plus pipx), First run (`plumbcenter status`, no account, key or network) and Next steps. The installers end with "First run: plumbcenter status". On a machine with nothing installed, `status` says which app to try first.
 - "unknown app" errors list the known app ids, and "not installed" errors name the app and the install command.
 - `providers set-key` refuses an unknown provider before it asks for the key, and `providers set-default` lists the known app ids on a typo.
 - All repository URLs use the `plumbnote` GitHub organisation (was `stepan4002`). Existing checkouts whose origin is one of the old repositories are still accepted; `update` first points their `origin` at `github.com/plumbnote/<app>`, because the old account name is no longer registered and must never serve a fetch. `update` only fast-forwards (to the latest release tag, or to `origin/<branch>` when the app has no release) and refuses a branch that tracks another remote.
@@ -42,6 +43,18 @@ are when each version was prepared on `main`.
 - Provider keys are stored under the contract name (keyring username and DPAPI file `secrets/<id>.bin` = the provider id), which PlumbDoctor and PlumbStudio read. Keys saved by earlier versions as `provider.<id>` are moved on first read. `providers.json` records the backend actually used (`keyring` or `dpapi`).
 
 ### Fixed
+- On Windows a single failed process check (for example a `tasklist` timeout) no longer makes `status`, `start` or `stop` forget an app that is still running; the record is dropped only once the process is known to be gone.
+- The log viewer, the Processes page and `status` read at most 256 KB of an app's log, so a huge log no longer freezes the window.
+- `providers set-key` with stdin redirected from `NUL` on Windows no longer waits on the console: it exits 2 with "no key on stdin".
+- `PLUMB_DEBUG` turns on tracebacks for any value except empty or `0`, as in the other Plumb apps.
+
+- On Linux/macOS without a working keyring, `providers set-key` said the key was saved while it was only kept in memory. It now refuses with "no OS credential store found" (exit 3).
+- A `git clone` that timed out left a half-cloned folder that looked installed; it is removed.
+- The provider connection test no longer follows a redirect from https to http (or to another port) on the same host, which re-sent the API key.
+- A checkout whose version is a bare commit id (no tag reachable) is "installed version unknown", not a random version number.
+- After `update`, `status` and the Apps card no longer keep saying an update is available from the old cached check.
+- A checkout with a broken `.git` inside another repository no longer shows that repository's commit and changes.
+- The Updates page shows the notice when an install fell back to the default branch.
 
 - Uninstall deleted git-ignored user files inside folders named `dist`, `build`, `.cache` and the like (for example `exports/dist/customers.db`) without `--delete-ignored`. Only top-level build folders count as caches now. Files created after the GUI's second prompt make the uninstall refuse.
 - `update` merged even when `git fetch` failed.

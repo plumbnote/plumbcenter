@@ -192,6 +192,23 @@ class TestTimeoutTranslations(unittest.TestCase):
         finally:
             installer._run_git = original_run
 
+    def test_install_timeout_removes_the_half_cloned_folder(self):
+        """A clone that times out after git made the folder must not leave a broken 'installed' app."""
+        import plumbcenter.installer as installer
+
+        def slow_clone(path, args, timeout=30):
+            (Path(path) / args[-1] / ".git").mkdir(parents=True)   # git got this far
+            raise SubTimeoutExpired(cmd=["git"] + args, timeout=timeout)
+
+        original_run = installer._run_git
+        installer._run_git = slow_clone
+        try:
+            with self.assertRaises(installer.InstallError):
+                install("plumbdoctor", self.tmpdir)
+        finally:
+            installer._run_git = original_run
+        self.assertFalse((self.tmpdir / "plumbdoctor").exists())
+
     def test_update_timeout_translated_to_install_error(self):
         """TimeoutExpired during fetch/pull becomes InstallError (fix 5)."""
         import plumbcenter.installer as installer

@@ -13,11 +13,11 @@ import sys
 import time
 import webbrowser
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 from . import installer
 from .registry import AppSpec, get_app, not_installed_message, unknown_app_message
-from .discovery import default_state_dir, hub_root, find_checkout
+from .discovery import _is_dirty, default_state_dir, hub_root, find_checkout
 
 __all__ = ["RunnerError", "state_dir", "run_action", "start", "stop",
            "status", "open_app", "tail_log", "get_app", "setup_venv", "health", "restart"]
@@ -96,16 +96,18 @@ _children: Dict[int, "subprocess.Popen"] = {}   # keeps POSIX children reapable 
 
 
 def _process_name(pid: int) -> Optional[str]:
-    """Image name of a live process (Windows only), else None."""
+    """Image name of a live process (Windows only), "" if there is none, None if the check failed."""
     try:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                              capture_output=True, text=True, timeout=10)
-        for row in csv.reader(out.stdout.splitlines()):
-            if len(row) >= 2 and row[1].strip() == str(pid):
-                return row[0].lower()
     except (OSError, subprocess.SubprocessError):
-        pass
-    return None
+        return None
+    if out.returncode != 0:
+        return None
+    for row in csv.reader(out.stdout.splitlines()):
+        if len(row) >= 2 and row[1].strip() == str(pid):
+            return row[0].lower()
+    return ""
 
 
 def _process_created(pid: int) -> Optional[str]:
@@ -135,16 +137,21 @@ def _process_created(pid: int) -> Optional[str]:
         return None
 
 
-def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> bool:
-    """True if `pid` is our still-running process. `exe` (basename) and `created` (the creation
-    time recorded at start) guard against PID reuse: another python.exe is not ours."""
+def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> Optional[bool]:
+    """True if `pid` is our still-running process, False if it is gone, None if the check failed
+    (keep the record then). `exe` (basename) and `created` (the creation time recorded at start)
+    guard against PID reuse: another python.exe is not ours."""
     if not pid:
         return False
-    if created and _process_created(int(pid)) != created:
-        return False
+    if created:
+        now = _process_created(int(pid))   # None: gone or unreadable, the checks below decide
+        if now is not None and now != created:
+            return False
     if os.name == "nt":
         name = _process_name(int(pid))
-        return name is not None and (not exe or name == exe.lower())
+        if name is None:
+            return None
+        return bool(name) and (not exe or name == exe.lower())
     child = _children.get(int(pid))
     if child is not None:
         if child.poll() is not None:
@@ -156,6 +163,13 @@ def _is_alive(pid, exe: Optional[str] = None, created: Optional[str] = None) -> 
         return True
     except (OSError, ProcessLookupError):
         return False
+
+
+def _require_app(app_id: str) -> AppSpec:
+    app = get_app(app_id)
+    if app is None:
+        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    return app
 
 
 def _check_installed(app: AppSpec, root) -> Path:
@@ -261,22 +275,22 @@ def _child_env(checkout: Optional[Path] = None) -> dict:
     return env
 
 
-def _kill_tree(proc: "subprocess.Popen") -> None:
+def _kill_tree(pid: int) -> None:
     """Kill a process and its children (a venv python.exe on Windows is a launcher)."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
-    else:
-        import signal
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
+        return
+    import signal
+    for kill in (os.killpg, os.kill):   # the group first; the process alone if it has none
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            proc.kill()
+            kill(pid, signal.SIGKILL)
+            return
+        except OSError:
+            pass
 
 
 def run_action(app_id, action_name, root=None, timeout=120):
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "run")
     argv = _build_argv(action, checkout)
@@ -289,7 +303,7 @@ def run_action(app_id, action_name, root=None, timeout=120):
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        _kill_tree(proc)   # proc.kill() alone would leave the real interpreter running
+        _kill_tree(proc.pid)   # proc.kill() alone would leave the real interpreter running
         out, err = proc.communicate()
         output = _output_tail((out or "") + (err or ""))
         return {
@@ -308,9 +322,7 @@ def run_action(app_id, action_name, root=None, timeout=120):
 
 
 def start(app_id, action_name, root=None):
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
     checkout = _check_installed(app, root)
     action = _validate_action(app, action_name, "serve")
     argv = _build_argv(action, checkout)
@@ -323,8 +335,11 @@ def _start_locked(app, action, checkout, argv):
     k = _key(app.id, action.name)
     if k in procs:
         rec = procs[k]
-        if _is_alive(rec.get("pid", 0), rec.get("exe"), rec.get("created")):
+        alive = _is_alive(rec.get("pid", 0), rec.get("exe"), rec.get("created"))
+        if alive:
             raise RunnerError("already running", exit_code=1)
+        if alive is None:
+            raise RunnerError(f"could not check whether {k} is still running; try again")
         # stale: remove
         del procs[k]
 
@@ -337,17 +352,10 @@ def _start_locked(app, action, checkout, argv):
 
     env = _child_env(checkout)
     with open(log_path, "ab") as lf:
-        if os.name == "nt":
-            creationflags = 0x00000200 | 0x00000008 | 0x08000000  # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
-            proc = subprocess.Popen(
-                argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, creationflags=creationflags, shell=False, env=env,
-            )
-        else:
-            proc = subprocess.Popen(
-                argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, start_new_session=True, shell=False, env=env,
-            )
+        detach = ({"creationflags": 0x00000200 | 0x00000008 | 0x08000000}   # NEW_PROCESS_GROUP | DETACHED | NO_WINDOW
+                  if os.name == "nt" else {"start_new_session": True})
+        proc = subprocess.Popen(argv, cwd=str(checkout), stdout=lf, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, shell=False, env=env, **detach)
 
     # A launch that dies at once (missing dependency, bad interpreter) must say why.
     try:
@@ -386,7 +394,7 @@ def _start_locked(app, action, checkout, argv):
 
 def stop(app_id, action_name):
     """Stop a serve action. ``was_running`` is False when there was nothing of ours to stop."""
-    app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
+    app_id_n = app_id.strip().lower()
     with _procs_lock():
         return _stop_locked(app_id_n, action_name)
 
@@ -398,21 +406,16 @@ def _stop_locked(app_id_n, action_name):
     if rec is None:
         return {"app": app_id_n, "action": action_name, "stopped": True, "was_running": False}
     pid, exe, created = rec.get("pid"), rec.get("exe"), rec.get("created")
-    was_running = bool(pid and _is_alive(pid, exe, created))
+    alive = _is_alive(pid, exe, created)
+    if alive is None:
+        raise RunnerError(f"could not check whether {k} is still running (pid {pid}); record kept, try again")
+    was_running = bool(alive)
     if was_running:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=30)
-        else:
-            import signal
-            for target in (lambda: os.killpg(pid, signal.SIGKILL), lambda: os.kill(pid, signal.SIGKILL)):
-                try:
-                    target()
-                except (ProcessLookupError, PermissionError, OSError):
-                    pass
+        _kill_tree(int(pid))
         deadline = time.time() + 5
-        while time.time() < deadline and _is_alive(pid, exe, created):
+        while time.time() < deadline and _is_alive(pid, exe, created) is not False:
             time.sleep(0.1)
-        if _is_alive(pid, exe, created):
+        if _is_alive(pid, exe, created) is not False:
             raise RunnerError(f"could not stop {app_id_n}:{action_name} (pid {pid}); record kept")
         child = _children.pop(int(pid), None)
         if child is not None:
@@ -439,11 +442,10 @@ def _status_locked(app_id):
     result = []
     changed = False
     for k, rec in list(procs.items()):
-        if app_id is not None and rec.get("app") != (app_id.strip().lower() if isinstance(app_id, str) else app_id):
+        if app_id is not None and rec.get("app") != app_id.strip().lower():
             continue
         pid = rec.get("pid")
-        running = _is_alive(pid, rec.get("exe"), rec.get("created"))
-        if not running:
+        if _is_alive(pid, rec.get("exe"), rec.get("created")) is False:   # unknown: keep the record
             del procs[k]
             changed = True
             continue
@@ -453,15 +455,10 @@ def _status_locked(app_id):
         # find action url_pattern
         app = get_app(rec["app"])
         action = app.action(rec["action"]) if app else None
-        if log_path and Path(log_path).is_file():
-            try:
-                text = Path(log_path).read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                text = ""
-            if action and action.url_pattern:
-                m = re.search(action.url_pattern, text)
-                if m:
-                    url = m.group(0)
+        if log_path and action and action.url_pattern:
+            m = re.search(action.url_pattern, _read_log(log_path))
+            if m:
+                url = m.group(0)
         result.append({
             "app": rec["app"],
             "action": rec["action"],
@@ -477,10 +474,8 @@ def _status_locked(app_id):
 
 
 def open_app(app_id, root=None):
-    app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
-    app = get_app(app_id_n)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
+    app_id_n = app.id
     # if a served app is running, open its launch link (token included) or plain URL
     for rec in _load_procs().values():
         if rec.get("app") != app_id_n or not _is_alive(rec.get("pid"), rec.get("exe"), rec.get("created")):
@@ -488,8 +483,8 @@ def open_app(app_id, root=None):
         action = app.action(rec.get("action", ""))
         target = None
         for pattern in (action.launch_pattern if action else None, action.url_pattern if action else None):
-            if pattern and rec.get("log") and Path(rec["log"]).is_file():
-                m = re.search(pattern, Path(rec["log"]).read_text(encoding="utf-8", errors="replace"))
+            if pattern and rec.get("log"):
+                m = re.search(pattern, _read_log(rec["log"]))
                 if m:
                     target = m.group(0)
                     break
@@ -511,9 +506,7 @@ def open_app(app_id, root=None):
 
 
 def _output_tail(text: str, limit: int = 65536) -> str:
-    if len(text) > limit:
-        return text[-limit:]
-    return text
+    return text[-limit:]
 
 
 def setup_venv(app_id, root=None) -> dict:
@@ -525,9 +518,7 @@ def setup_venv(app_id, root=None) -> dict:
     only skips npm lifecycle scripts at install time.
     Raises ``RunnerError`` when the app is unknown, not installed, or a command fails.
     """
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
-    if app is None:
-        raise RunnerError(unknown_app_message(app_id), exit_code=2)
+    app = _require_app(app_id)
     checkout = _check_installed(app, root)
 
     def _step(argv, timeout, what):
@@ -585,7 +576,7 @@ def health(app_id, root=None) -> dict:
     Checks install, a clean git worktree, required executables on PATH (Python included), and
     for Node apps whether ``node_modules`` exists.
     """
-    app = get_app(app_id.strip().lower() if isinstance(app_id, str) else app_id)
+    app = get_app(app_id)
     if app is None:
         return {"state": "error", "reasons": [f"unknown app: {app_id}"]}
     workspace = Path(root) if root is not None else hub_root()
@@ -600,10 +591,10 @@ def health(app_id, root=None) -> dict:
             errors.append("not a checkout of the official repository")
     except installer.InstallError as exc:
         errors.append(str(exc))
-    status_text = _run_git_status(checkout)
-    if status_text is None:
+    dirty = _is_dirty(checkout)
+    if dirty is None:
         warnings.append("git status unavailable")
-    elif status_text.strip():
+    elif dirty:
         warnings.append("uncommitted changes")
 
     seen = []
@@ -630,33 +621,24 @@ def health(app_id, root=None) -> dict:
     return {"state": "ok", "reasons": []}
 
 
-def _run_git_status(path: Path) -> Optional[str]:
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(path), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            env=env,
-            shell=False,
-        )
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout
-
-
 def tail_log(app_id, action_name, lines=50):
-    app_id_n = app_id.strip().lower() if isinstance(app_id, str) else app_id
-    log_path = state_dir() / "logs" / f"{app_id_n}-{action_name}.log"
-    if not log_path.is_file():
-        return ""
+    app_id_n = app_id.strip().lower()
+    content = _read_log(state_dir() / "logs" / f"{app_id_n}-{action_name}.log", from_end=True)
+    return "\n".join(content.splitlines()[-lines:])
+
+
+_LOG_WINDOW = 256 * 1024   # the GUI polls logs on its thread: a huge log must not freeze it
+
+
+def _read_log(path, from_end: bool = False) -> str:
+    """At most _LOG_WINDOW bytes of a log: its start (where apps print their URL) or its end."""
     try:
-        content = log_path.read_text(encoding="utf-8", errors="replace")
+        with open(path, "rb") as f:
+            skip = max(0, os.fstat(f.fileno()).st_size - _LOG_WINDOW) if from_end else 0
+            f.seek(skip)
+            data = f.read(_LOG_WINDOW)
     except OSError:
         return ""
-    parts = content.splitlines()
-    return "\n".join(parts[-lines:])
+    if skip:
+        data = data.partition(b"\n")[2]   # drop the partial first line
+    return data.decode("utf-8", errors="replace")

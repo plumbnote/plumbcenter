@@ -57,7 +57,15 @@ def test_status_on_an_empty_root_says_install_for_every_app(tmp_path, capsys):
     out = capsys.readouterr().out
     for app in REGISTRY:
         assert f"plumbcenter install {app.id}" in out
-    assert "updates --refresh" in out   # no cached update check yet
+    assert "nothing installed yet. Try one: plumbcenter install plumbdoctor" in out
+
+
+def test_status_with_an_app_but_no_update_check_suggests_a_refresh(tmp_path, capsys, monkeypatch):
+    make_checkout(tmp_path / "plumbscout", "plumbscout")
+    monkeypatch.setattr(runner, "health", lambda app_id, root=None: {"state": "ok", "reasons": []})
+    assert cli.main(["--root", str(tmp_path), "status"]) == 0
+    out = capsys.readouterr().out
+    assert "updates --refresh" in out and "nothing installed yet" not in out
 
 
 def test_status_exits_1_when_an_installed_app_is_broken(tmp_path, capsys):
@@ -76,6 +84,18 @@ def test_status_reads_the_cached_update_check(tmp_path, capsys, monkeypatch):
     assert cli.main(["--root", str(tmp_path), "status"]) == 0
     out = capsys.readouterr().out
     assert "plumbcenter update plumbscout" in out and "updates --refresh" not in out
+
+
+def test_status_ignores_a_cached_update_the_checkout_already_has(tmp_path, capsys, monkeypatch):
+    """After `update`, the cached 'update available' row is for an older version: drop it."""
+    make_checkout(tmp_path / "plumbscout", "plumbscout")
+    monkeypatch.setattr(runner, "health", lambda app_id, root=None: {"state": "ok", "reasons": []})
+    monkeypatch.setattr(updater, "load_cache", lambda path=None: {
+        "statuses": [{"app_id": "plumbscout", "state": "update", "current": "v1.0.0", "latest": "v9.0.0"}]})
+    monkeypatch.setattr(cli.discovery, "_get_version", lambda app, path: "v9.0.0")
+    assert cli.main(["--root", str(tmp_path), "status", "--json"]) == 0
+    rows = {r["app"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["plumbscout"]["state"] == "ready"
 
 
 def test_setup_runs_the_runner_and_prints_where(tmp_path, capsys, monkeypatch):
