@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -97,8 +98,22 @@ def _validate_base_url(spec: ProviderSpec, url: str) -> str:
 class ProviderStore:
     def __init__(self, home=None, secrets: Optional[SecretBackend] = None) -> None:
         self.home = plumbnote_home(home)
-        self.secrets = secrets if secrets is not None else default_backend()
+        self._secrets = secrets
+        self._secrets_lock = threading.Lock()
         self.path = self.home / "providers.json"
+
+    @property
+    def secrets(self) -> SecretBackend:
+        """The key backend, chosen on first use: keyring's backend probe costs ~0.6 s at GUI startup."""
+        if self._secrets is None:
+            with self._secrets_lock:
+                if self._secrets is None:
+                    self._secrets = default_backend()
+        return self._secrets
+
+    @secrets.setter
+    def secrets(self, backend: SecretBackend) -> None:
+        self._secrets = backend
 
     def list(self) -> List[ProviderConfig]:
         """Catalog order, with saved overrides applied. ``has_key`` checks the backend."""

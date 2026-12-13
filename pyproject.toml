@@ -25,6 +25,7 @@ classifiers = [
 dependencies = [
     "PySide6-Essentials>=6.6",
     "keyring>=24",
+    "plumbnote-common>=0.2.1,<0.3",   # design system (tokens, Qt theme, fonts, icons)
 ]
 
 [project.urls]

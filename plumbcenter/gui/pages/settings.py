@@ -25,7 +25,7 @@ from ..widgets.toast import ToastManager
 
 
 class SettingsPage(QWidget):
-    """Settings page for workspace root, dark/light theme, and self-update check."""
+    """Settings page for workspace root, theme (dark, light, system), and self-update check."""
 
     def __init__(
         self,
@@ -49,10 +49,13 @@ class SettingsPage(QWidget):
 
         title = QLabel("Settings", self)
         title.setProperty("role", "pageTitle")
-        subtitle = QLabel("Customize your Plumbnote workspace location, appearance, and update status.", self)
+        subtitle = QLabel("Where your apps live, how PlumbCenter looks, and whether it is up to date.", self)
         subtitle.setProperty("role", "pageSubtitle")
-        root.addWidget(title)
-        root.addWidget(subtitle)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        title_col.addWidget(title)
+        title_col.addWidget(subtitle)
+        root.addLayout(title_col)
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -70,7 +73,7 @@ class SettingsPage(QWidget):
         ws_layout.setContentsMargins(18, 16, 18, 16)
         ws_layout.setSpacing(10)
 
-        ws_title = QLabel("Workspace Root", ws_panel)
+        ws_title = QLabel("Workspace folder", ws_panel)
         ws_title.setProperty("role", "sectionTitle")
         ws_desc = QLabel(
             "Directory where Plumbnote app repositories are discovered and cloned.",
@@ -117,7 +120,7 @@ class SettingsPage(QWidget):
         theme_title = QLabel("Appearance", theme_panel)
         theme_title.setProperty("role", "sectionTitle")
         theme_desc = QLabel(
-            "Switch between Dark and Light themes. Preference is persisted automatically.",
+            "System follows your OS and switches with it. Other Plumbnote apps follow this choice.",
             theme_panel,
         )
         theme_desc.setProperty("role", "muted")
@@ -125,18 +128,24 @@ class SettingsPage(QWidget):
         theme_layout.addWidget(theme_desc)
 
         theme_row = QHBoxLayout()
-        theme_row.setSpacing(10)
-
-        self.dark_btn = QPushButton("Dark theme", theme_panel)
-        self.dark_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.dark_btn.clicked.connect(lambda: self._select_theme("dark"))
-        theme_row.addWidget(self.dark_btn)
-
-        self.light_btn = QPushButton("Light theme", theme_panel)
-        self.light_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.light_btn.clicked.connect(lambda: self._select_theme("light"))
-        theme_row.addWidget(self.light_btn)
-
+        segmented = QFrame(theme_panel)
+        segmented.setProperty("segmented", True)
+        seg_layout = QHBoxLayout(segmented)
+        seg_layout.setContentsMargins(2, 2, 2, 2)
+        seg_layout.setSpacing(2)
+        self._theme_buttons = {}
+        for key, label in (("dark", "Dark"), ("light", "Light"), ("system", "System")):
+            btn = QPushButton(label, segmented)
+            btn.setProperty("segment", True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setAccessibleName(f"{label} theme")
+            btn.clicked.connect(lambda _c=False, k=key: self._select_theme(k))
+            seg_layout.addWidget(btn)
+            self._theme_buttons[key] = btn
+        self.dark_btn = self._theme_buttons["dark"]
+        self.light_btn = self._theme_buttons["light"]
+        self.system_btn = self._theme_buttons["system"]
+        theme_row.addWidget(segmented)
         theme_row.addStretch(1)
         theme_layout.addLayout(theme_row)
         layout.addWidget(theme_panel)
@@ -149,7 +158,7 @@ class SettingsPage(QWidget):
         upd_layout.setSpacing(10)
 
         upd_header = QHBoxLayout()
-        upd_title = QLabel("PlumbCenter Updates", update_panel)
+        upd_title = QLabel("PlumbCenter updates", update_panel)
         upd_title.setProperty("role", "sectionTitle")
         upd_header.addWidget(upd_title)
         upd_header.addStretch(1)
@@ -159,7 +168,7 @@ class SettingsPage(QWidget):
         upd_layout.addLayout(upd_header)
 
         self.update_status_label = QLabel(
-            f"Installed version: v{__version__}. Click 'Check for updates' to compare with GitHub releases.",
+            f"Installed: v{__version__}. Check compares it with the latest GitHub release.",
             update_panel,
         )
         self.update_status_label.setProperty("role", "muted")
@@ -184,9 +193,8 @@ class SettingsPage(QWidget):
 
     def sync_theme(self, theme_name: str) -> None:
         self._theme_name = theme_name
-        self.dark_btn.setProperty("variant", "primary" if theme_name == "dark" else "default")
-        self.light_btn.setProperty("variant", "primary" if theme_name == "light" else "default")
-        for btn in (self.dark_btn, self.light_btn):
+        for key, btn in self._theme_buttons.items():
+            btn.setProperty("selected", key == theme_name)
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 

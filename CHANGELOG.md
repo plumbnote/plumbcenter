@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+- New look built on the shared Plumbnote design system (`plumbnote-common` 0.2.1): bundled Inter and
+  JetBrains Mono fonts, Lucide icons, quieter cards with one action row, and soft status badges that pass
+  WCAG AA in both themes. Below 860 px the apps grid uses one column, so buttons no longer get cut off.
+- Clear empty, loading and error states: cards say "Checking the workspace" until the first scan
+  finishes, a failed scan shows a banner with Retry, and an empty Processes page says what to do.
+- Faster start: the packaged app's window appears about 0.9 s (39%) sooner (docs/PERFORMANCE_AUDIT.md). The keyring loads
+  in the background, Providers loads when you open it, and the
+  stylesheet names one font family, so Qt no longer scans every installed font.
+
 ### Added
 - PlumbCenter is now an installed Windows app. `install.ps1` downloads the release zip and checks its SHA-256,
   then installs to `%LOCALAPPDATA%\Programs\PlumbCenter`, per user. It adds a Start menu shortcut and an
@@ -36,6 +46,7 @@
 - Guides in `docs/` (quickstart, connect your agent, installing apps, providers and keys, processes,
   reports, the Action, troubleshooting, privacy), runnable `examples/`, a docs site with a blog and a
   benchmark page, and SUPPORT, ROADMAP, CODE_OF_CONDUCT, CODEOWNERS and issue and pull request templates.
+- A System theme that follows the OS. `settings.json` `theme` may now be `"system"`; older apps ignore it.
 
 ## [1.2.0] - 2026-12-13
 

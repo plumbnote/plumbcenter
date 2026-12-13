@@ -27,6 +27,8 @@ from ...discovery import AppStatus, find_checkout
 from ...nextstep import next_step
 from ...providers.catalog import PROVIDERS
 from ...registry import REGISTRY, get_app
+from plumbnote_common.qt.widgets import Banner, EmptyState, Spinner
+
 from ..tasks import run_in_background
 from ..widgets.app_card import AppCard
 from ..widgets.badge import Badge
@@ -139,12 +141,14 @@ class AppsPage(QWidget):
         title_col.setSpacing(2)
         title = QLabel("Apps", self)
         title.setProperty("role", "pageTitle")
-        subtitle = QLabel("Install, update, set up environments, and launch Plumbnote open-source tools.", self)
+        subtitle = QLabel("Install, update and launch the Plumbnote apps.", self)
         subtitle.setProperty("role", "pageSubtitle")
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
         header.addLayout(title_col, 1)
 
+        self.spinner = Spinner(parent=self)
+        header.addWidget(self.spinner, 0, Qt.AlignmentFlag.AlignVCenter)
         self.summary_badge = Badge("Scanning...", "neutral", parent=self)
         header.addWidget(self.summary_badge, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -156,33 +160,46 @@ class AppsPage(QWidget):
 
         root.addLayout(header)
 
+        # Error state: the scan failed (unreadable workspace, git missing...). Cards keep their last state.
+        self.error_banner = Banner("danger", "", "Retry", parent=self)
+        self.error_banner.action_clicked.connect(self.refresh)
+        self.error_banner.hide()
+        root.addWidget(self.error_banner)
+
         # Toolbar: search + filter buttons
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
 
         self.search_input = QLineEdit(self)
         self.search_input.setAccessibleName("Filter apps")
-        self.search_input.setPlaceholderText("Filter apps by name or description...")
+        self.search_input.setPlaceholderText("Filter apps")
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setFixedWidth(320)   # its sizeHint clipped the placeholder
+        self.search_input.setMinimumWidth(200)   # its sizeHint clipped the placeholder
+        self.search_input.setMaximumWidth(320)
         self.search_input.textChanged.connect(self._apply_filters)
         toolbar.addWidget(self.search_input)
 
-        toolbar.addSpacing(8)
+        toolbar.addSpacing(4)
 
+        segmented = QFrame(self)
+        segmented.setProperty("segmented", True)
+        seg_layout = QHBoxLayout(segmented)
+        seg_layout.setContentsMargins(2, 2, 2, 2)
+        seg_layout.setSpacing(2)
         self._filter_buttons: Dict[str, QPushButton] = {}
         for key, label in (
             ("all", "All"),
             ("installed", "Installed"),
             ("available", "Available"),
         ):
-            btn = QPushButton(label, self)
-            btn.setProperty("size", "sm")
-            btn.setProperty("variant", "primary" if key == "all" else "ghost")
+            btn = QPushButton(label, segmented)
+            btn.setProperty("segment", True)
+            btn.setProperty("selected", key == "all")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _c=False, k=key: self._set_filter(k))
-            toolbar.addWidget(btn)
+            seg_layout.addWidget(btn)
             self._filter_buttons[key] = btn
+        toolbar.addWidget(segmented)
 
         toolbar.addStretch(1)
         root.addLayout(toolbar)
@@ -216,9 +233,9 @@ class AppsPage(QWidget):
             card.start_menu_clicked.connect(self._on_start_menu)
             self._cards[spec.id] = card
 
-        self.empty_label = QLabel("No apps match your current filter.", self.grid_host)
-        self.empty_label.setProperty("role", "muted")
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label = EmptyState("search", "No apps match", "Try another name, or show all apps.",
+                                      "Show all apps", parent=self.grid_host)
+        self.empty_label.action_clicked.connect(self._clear_filters)
         self.empty_label.setVisible(False)
 
         self.scroll.setWidget(self.grid_host)
@@ -226,6 +243,16 @@ class AppsPage(QWidget):
         root.addWidget(self.scroll, 1)
 
         self._relayout_cards()
+
+    def apply_tokens(self, tokens) -> None:
+        for card in self._cards.values():
+            card.apply_tokens(tokens)
+        self.empty_label.set_icon_color(tokens.text_muted)
+        self.spinner.set_icon_color(tokens.text_muted)
+
+    def _clear_filters(self) -> None:
+        self.search_input.clear()
+        self._set_filter("all")
 
     def set_workspace_root(self, new_root: Path) -> None:
         self._workspace_root = Path(new_root)
@@ -237,7 +264,7 @@ class AppsPage(QWidget):
     def _set_filter(self, mode: str) -> None:
         self._filter_mode = mode
         for key, btn in self._filter_buttons.items():
-            btn.setProperty("variant", "primary" if key == mode else "ghost")
+            btn.setProperty("selected", key == mode)
             btn.style().unpolish(btn)
             btn.style().polish(btn)
         self._apply_filters()
@@ -274,7 +301,9 @@ class AppsPage(QWidget):
             if show:
                 visible_cards.append(card)
 
-        cols = 2 if self.width() >= 760 or self.width() == 0 else 1
+        # Two columns only when each card gets ~400 px; otherwise one full-width column.
+        cols = 2 if self.width() >= 860 or self.width() == 0 else 1
+        self.grid_layout.setColumnStretch(1, 1 if cols == 2 else 0)
         for idx, card in enumerate(visible_cards):
             self.grid_layout.addWidget(card, idx // cols, idx % cols, Qt.AlignmentFlag.AlignTop)
 
@@ -294,6 +323,7 @@ class AppsPage(QWidget):
             return
         self._refresh_in_flight = True
         self.refresh_btn.setEnabled(False)
+        self.spinner.start()
         root_path = self._workspace_root
         store = self._provider_store
 
@@ -329,6 +359,8 @@ class AppsPage(QWidget):
 
             self._statuses = {s.id: s for s in statuses}
             self._running_map = {p["app"]: p for p in procs}
+            if _widget_alive(self.error_banner):
+                self.error_banner.hide()
 
             installed_count = sum(1 for s in statuses if s.installed)
             running_count = len(self._running_map)
@@ -354,12 +386,14 @@ class AppsPage(QWidget):
             self._relayout_cards()
 
         def _on_err(msg: str) -> None:
-            self._toast.error(f"Workspace scan failed: {msg}")
+            if _widget_alive(self.error_banner):   # a persistent banner with Retry, not a toast that fades
+                self.error_banner.show_message("danger", f"Could not scan {root_path}: {msg}", "Retry")
 
         def _on_done() -> None:
             self._refresh_in_flight = False
             if _widget_alive(self.refresh_btn):
                 self.refresh_btn.setEnabled(True)
+                self.spinner.stop()
 
         run_in_background(
             _work,
