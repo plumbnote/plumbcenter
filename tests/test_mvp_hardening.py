@@ -392,9 +392,9 @@ def test_stop_does_not_kill_a_process_that_reused_the_pid(tmp_path, monkeypatch)
 def test_plumbbridge_is_listed_as_a_cli_with_valid_actions():
     app = next(a for a in REGISTRY if a.id == "plumbbridge")
     assert app.clone_url == "https://github.com/plumbnote/plumbbridge.git"
-    assert [a.name for a in app.actions] == ["terminal", "tools", "demo"]   # no "app": PlumbBridge has no window
+    assert [a.name for a in app.actions] == ["app", "terminal", "tools", "demo"]   # "app": its terminal UI
     assert app.action("terminal").console and app.action("terminal").argv[:2] == ("cmd", "/k")
-    for action in app.actions[1:]:
+    for action in app.actions[2:]:
         assert action.kind == "run" and action.argv[0] == "{python}" and action.requires == ("python",)
     assert app.action("tools").argv[1:] == ("-m", "plumbbridge", "tools", "demo/fixture.json")
 

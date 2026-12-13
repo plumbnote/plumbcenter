@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Changed
+- `install.ps1` installs the Windows desktop build instead of the Python package. Use
+  `pipx install plumbcenter` or `install.sh` for the command-line install.
 - New look built on the shared Plumbnote design system (`plumbnote-common` 0.2.1): bundled Inter and
   JetBrains Mono fonts, Lucide icons, quieter cards with one action row, and soft status badges that pass
   WCAG AA in both themes. Below 860 px the apps grid uses one column, so buttons no longer get cut off.
@@ -25,10 +27,9 @@
 - Updates now include apps installed outside the workspace (desktop build, `uv tool`, `pipx` or a private
   venv). They compare the installed version with the GitHub release and PyPI, and update the same way the
   app was installed.
-
-### Changed
-- `install.ps1` installs the Windows desktop build instead of the Python package. Use
-  `pipx install plumbcenter` or `install.sh` for the command-line install.
+- Launch for PlumbCode and PlumbBridge: opens `plumbcode tui` / `plumbbridge tui` in a console window (also for
+  copies installed outside PlumbCenter). Set up installs their `tui` extra; without it the window shows the
+  `pip install` hint and stays open. "Open in terminal" is still there as the fallback.
 - `plumbcenter check [apps] [--demo]`: can these apps run here? One result per app as text, JSON, Markdown,
   HTML or JUnit XML (`--format`, and `--out FILE` once per report; the extension picks the format). Exits 1
   when an app fails. The JSON shape is `plumbcenter/schema/check-report.schema.json`.

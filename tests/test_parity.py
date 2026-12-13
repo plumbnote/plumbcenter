@@ -110,6 +110,19 @@ def test_guide_steps_name_real_pages_and_commands():
                                 "updates", "update", "check", "diagnostics"}
 
 
+def test_guide_names_the_card_buttons_and_states_that_exist():
+    """The tours name the card's main-button labels and the outside-install state: each must still exist,
+    so a registry or card change that drops one fails here instead of leaving a stale tour."""
+    from plumbcenter.registry import REGISTRY
+    text = guide.as_text()
+    serve_labels = {a.label for app in REGISTRY for a in app.actions if a.kind == "serve"}
+    for label in ("Launch", "Open in terminal"):
+        assert label in text and label in serve_labels, label
+    card = (ROOT / "plumbcenter" / "gui" / "widgets" / "app_card.py").read_text(encoding="utf-8")
+    assert "Installed outside PlumbCenter" in text and '"Installed outside PlumbCenter"' in card
+    assert "Click Run" not in text and "or Run to" not in text   # the old button name
+
+
 # ---- update-check opt-out -------------------------------------------------------------------
 
 def test_update_checks_off_by_env_or_setting(monkeypatch, capsys):

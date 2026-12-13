@@ -72,6 +72,17 @@ def _terminal(module: str) -> Action:
                   requires=("python",), console=True)
 
 
+def _tui(module: str) -> Action:
+    """A command-line app's full-screen terminal UI (its `tui` extra) in its own console window.
+
+    `cmd /k` keeps the window open afterwards, so the app's "pip install ...[tui]" hint stays
+    readable when the extra is missing; "Open in terminal" remains the fallback.
+    """
+    # shortcut: uses cmd.exe, so Windows only, like _terminal.
+    return Action("app", "Launch", "serve", ("cmd", "/k", "{python}", "-m", module, "tui"),
+                  requires=("python",), console=True)
+
+
 def _gui(module: str) -> Action:
     """Launch the app's desktop window as a tracked process (Stop / Logs work on it)."""
     return Action("app", "Launch", "serve", ("{python}", "-m", module), requires=("python",))
@@ -92,8 +103,8 @@ REGISTRY: Tuple[AppSpec, ...] = (
         ),
     ),
     AppSpec("plumbcode", "PlumbCode", "Hand a coding task between AI subscriptions in one Git workspace.",
-            "beta", ("plumbcode",), tui=True,
-            actions=(_terminal("plumbcode"),
+            "beta", ("plumbcode",), extras="tui", tui=True,
+            actions=(_tui("plumbcode"), _terminal("plumbcode"),
                      Action("demo", "Run demo", "run", ("{python}", "-m", "plumbcode", "demo"),
                             requires=("python",)))),
     AppSpec("plumbdoctor", "PlumbDoctor", "Failure diagnosis for automation workflows.",
@@ -108,10 +119,11 @@ REGISTRY: Tuple[AppSpec, ...] = (
     AppSpec("plumbstudio", "PlumbStudio", "A draft and approval workflow for marketing teams.",
             "beta", ("plumbstudio",), extras="gui",
             actions=(_gui("plumbstudio.ui.app"), _demo())),
-    # A CLI and MCP stdio server, no window: "tools" lists the demo fixture's tool definitions.
+    # A CLI and MCP stdio server with a terminal UI (Launch opens the bundled sample);
+    # "tools" lists the demo fixture's tool definitions.
     AppSpec("plumbbridge", "PlumbBridge", "OpenAPI operations as agent tools (local MCP server).",
-            "preview", ("plumbbridge",), uses_providers=False, tui=True,
-            actions=(_terminal("plumbbridge"),
+            "preview", ("plumbbridge",), uses_providers=False, extras="tui", tui=True,
+            actions=(_tui("plumbbridge"), _terminal("plumbbridge"),
                      Action("tools", "List demo tools", "run",
                             ("{python}", "-m", "plumbbridge", "tools", "demo/fixture.json"),
                             requires=("python",)),

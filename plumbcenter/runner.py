@@ -350,7 +350,9 @@ def _installed_argv(app: AppSpec, action, checkout: Optional[Path]) -> Optional[
         shell = shutil.which("cmd")
         if shell is None:
             raise RunnerError("Opening a terminal needs Windows (cmd.exe).")
-        return [shell, "/k", str(path), "--help"]
+        # The installed script stands in for `{python} -m <module>`; keep the action's own arguments
+        # (`--help` for "Open in terminal", `tui` for "Launch").
+        return [shell, "/k", str(path), *action.argv[action.argv.index("-m") + 2:]]
     if kind == "cli":
         if checkout is not None:
             return None

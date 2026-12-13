@@ -25,10 +25,15 @@ class Tour(NamedTuple):
 
 TOURS: List[Tour] = [
     Tour("first-app", "Install and run your first app",
-         "From nothing installed to a running Plumb app in four steps.", [
+         "From nothing installed to a running Plumb app.", [
              Step("See what is available",
                   "The Apps page lists the seven Plumbnote apps, installed or not, with a one-line purpose "
                   "and what to do next with each one.", "apps", "plumbcenter status"),
+             Step("Already installed elsewhere?",
+                  "An app you installed with its own installer (a desktop build, or pip or pipx) shows "
+                  "Installed outside PlumbCenter on its card. You can launch and stop it from there. Installing, "
+                  "setting up and updating it are its installer's job, so the card hides those buttons and Demo.",
+                  "apps", "plumbcenter start plumbcheck"),
              Step("Install an app",
                   "Click Install on a card. PlumbCenter clones the app's latest GitHub release into the "
                   "apps folder (Settings shows where). Nothing runs yet.", "apps", "plumbcenter install plumbscout"),
@@ -36,8 +41,13 @@ TOURS: List[Tour] = [
                   "Click Set up. The app gets its own .venv and its dependencies are installed with pip "
                   "(or npm). This can take a few minutes the first time.", "apps", "plumbcenter setup plumbscout"),
              Step("Run its demo",
-                  "Click Demo to see the app work on its bundled sample data, or Run to open its "
-                  "window. Running apps appear on the Processes page.", "apps", "plumbcenter run plumbscout demo"),
+                  "Click Demo to see the app work on its bundled sample data. Nothing else starts.",
+                  "apps", "plumbcenter run plumbscout demo"),
+             Step("Launch it",
+                  "The main button on the card starts the app itself, with the label that fits it: Launch for "
+                  "an app with its own window or screen, Open in terminal for a command-line app (a terminal "
+                  "window opens, ready for its commands). Running apps appear on the Processes page.",
+                  "apps", "plumbcenter start plumbscout"),
          ]),
     Tour("providers", "Add an AI provider key",
          "Save a key once; every Plumb app that uses AI can read it.", [
@@ -60,13 +70,16 @@ TOURS: List[Tour] = [
     Tour("processes", "Watch and stop running apps",
          "Everything PlumbCenter started, in one place.", [
              Step("Start an app",
-                  "Click Run on an app's card on the Apps page. PlumbCenter tracks the process and its log.",
+                  "Click the main button on an app's card (Launch, or Open in terminal for a command-line app). "
+                  "PlumbCenter tracks the process and its log.",
                   "apps", "plumbcenter start plumbscout"),
              Step("See what is running",
                   "The Processes page lists each running app with its action, PID, uptime and URL when it has one.",
                   "processes", "plumbcenter ps"),
              Step("Read the log",
-                  "Select a row: its log appears under the table and follows the app's output as it runs.", "processes", "plumbcenter logs plumbscout"),
+                  "Select a row: its log appears under the table and follows the app's output as it runs. "
+                  "An app opened in a terminal has no log here: its output stays in that terminal window.",
+                  "processes", "plumbcenter logs plumbscout"),
              Step("Stop it",
                   "Select the row and click Stop. PlumbCenter ends the whole process tree it started.", "processes",
                   "plumbcenter stop plumbscout"),
