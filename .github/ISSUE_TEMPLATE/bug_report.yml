@@ -22,7 +22,7 @@ body:
     attributes:
       label: PlumbCenter version
       description: The output of `plumbcenter --version`.
-      placeholder: plumbcenter 1.2.0
+      placeholder: plumbcenter 1.3.0
     validations:
       required: true
   - type: input

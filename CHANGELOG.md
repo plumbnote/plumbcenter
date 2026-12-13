@@ -2,9 +2,25 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
+### Upgrade notes
+- `install.ps1` now installs the Windows desktop app to `%LOCALAPPDATA%\Programs\PlumbCenter`. A pipx, uv or
+  `install.sh` install keeps working; update it with `pipx upgrade plumbcenter` or `uv tool upgrade plumbcenter`.
+- The one-line `install.sh` and the pipx archive install the `v1.3.0` release.
+
+### Fixed
+- The packaged app no longer flashes a console window each time it runs `git`, `tasklist` or Python. Every
+  subprocess call passes `CREATE_NO_WINDOW`, and a test fails if a new one leaves it out.
+- Apps installed outside PlumbCenter (a desktop build, pip, pipx or uv) no longer show as "Not installed": the
+  card says "Installed outside PlumbCenter" with Launch and Stop. PlumbCheck's Launch opens its desktop build
+  when one is installed. PlumbCode and PlumbBridge get "Open in terminal".
+- The guided tours and `docs/INSTALLING_APPS.md` describe Launch, Open in terminal and outside installs,
+  including their Update button.
+
 ### Changed
-- `install.ps1` installs the Windows desktop build instead of the Python package. Use
-  `pipx install plumbcenter` or `install.sh` for the command-line install.
+- CI actions: `actions/checkout` 7.0.1, `actions/setup-python` 7.1.0, `actions/upload-artifact` 7.0.2 and
+  `actions/download-artifact` 8.0.2.
 - New look built on the shared Plumbnote design system (`plumbnote-common` 0.2.1): bundled Inter and
   JetBrains Mono fonts, Lucide icons, quieter cards with one action row, and soft status badges that pass
   WCAG AA in both themes. Below 860 px the apps grid uses one column, so buttons no longer get cut off.

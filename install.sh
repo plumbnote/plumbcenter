@@ -11,7 +11,7 @@
 set -eu
 
 REPO="${PLUMBCENTER_REPO:-plumbnote/plumbcenter}"
-REF="${PLUMBCENTER_REF:-v1.2.0}"   # the release; PLUMBCENTER_REF=main for the development branch
+REF="${PLUMBCENTER_REF:-v1.3.0}"   # the release; PLUMBCENTER_REF=main for the development branch
 ASSET_URL="${PLUMBCENTER_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBCENTER_SOURCE:-}"
 DRY_RUN="${PLUMBCENTER_INSTALL_DRY_RUN:-0}"
