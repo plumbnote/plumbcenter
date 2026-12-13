@@ -438,7 +438,8 @@ def cached_rows(statuses: List[AppStatus]) -> Dict[str, Dict[str, Any]]:
             if r.get("current") == versions.get(r["app_id"])}
 
 
-def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[Fetcher] = None) -> Dict[str, Any]:
+def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[Fetcher] = None,
+                 progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, Any]:
     """One-click update.
 
     - PlumbCenter itself (Windows only, the release asset is the Windows build): download the
@@ -454,7 +455,7 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
         from .runner import state_dir
         from . import selfupdate
         if selfupdate.hub_install_dir() is not None:   # the installed PlumbCenter.exe: swap and restart
-            return selfupdate.start_hub_update(fetcher=fetch)
+            return selfupdate.start_hub_update(fetcher=fetch, progress=progress)
         if not hub_download_supported():
             raise UpdaterError("PlumbCenter release downloads are Windows builds; "
                                "on this system update with git pull or pip")
@@ -464,7 +465,7 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
         asset = pick_asset(rel)
         if asset is None:
             raise UpdaterError(f"release {rel.tag} has no downloadable asset")
-        res = download_asset(rel, asset, downloads_dir or (state_dir() / "downloads"))
+        res = download_asset(rel, asset, downloads_dir or (state_dir() / "downloads"), progress=progress)
         return {"ok": True, "app": app_id, "action": "downloaded", "tag": rel.tag, **res}
     status = {s.id: s for s in scan(root)}.get(app_id)
     if status is None:

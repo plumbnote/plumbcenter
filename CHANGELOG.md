@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- "Update PlumbCenter" now replaces the installed app. Before, it restarted the old version without saying
+  anything. Its helper ran inside the install folder (the Start Menu shortcut's working folder), which
+  kept the folder in use. The helper now works outside it, and the installer's shortcut starts in your
+  user folder.
+- The next start says whether the update worked, or why it failed ("Nothing was changed").
+- The PlumbCenter row shows download progress ("Downloading 40%") in place of "Working...".
+- Apps cards are no longer squashed and clipped after a refresh, and they widen with the window again
+  (a 1.3.1 regression).
+- The first-run guided tour waits until the main window is on screen, and is marked as seen only once
+  it has been shown. A window saved on a monitor that is no longer connected opens on the main screen.
+
+### Upgrade notes
+- 1.3.0 and 1.3.1 still run the old update helper. If "Update PlumbCenter" restarts the same version,
+  close PlumbCenter and run the one-line `install.ps1` again.
+
 ## [1.3.1] - 2026-12-13
 
 ### Fixed

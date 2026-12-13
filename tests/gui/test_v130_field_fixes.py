@@ -57,9 +57,10 @@ def test_cards_follow_the_process_table_and_never_lose_a_click(qapp, isolated_se
 
         # A refresh with the same cards must not re-add them: that hid them mid-click (the lost first click).
         added = []
+        in_grid = page.grid_layout.count()
         monkeypatch.setattr(page.grid_layout, "addWidget", lambda *a: added.append(a))
         page._relayout_cards()
-        assert added == []
+        assert added == [] and page.grid_layout.count() == in_grid > 0   # and none taken out (1.3.1)
     finally:
         win.close()
 
@@ -122,12 +123,71 @@ def test_the_footer_guide_is_a_button(qapp, isolated_settings, temp_workspace, p
 
 
 def test_the_tour_opens_once_on_first_run(qapp, isolated_settings, temp_workspace, provider_store, monkeypatch):
-    opened = []
-    monkeypatch.setattr(guide_dialog, "open_guide", lambda window: opened.append(window) or "dlg")
     win = _window(isolated_settings, temp_workspace, provider_store)
     try:
-        assert show_guide_on_first_run(win, isolated_settings) == "dlg"
+        # Not on screen yet: no dialog, and the tour is not marked as seen (1.3.1 marked it anyway).
+        monkeypatch.setattr(guide_dialog.QTimer, "singleShot", lambda ms, fn: None)
         assert show_guide_on_first_run(win, isolated_settings) is None
-        assert opened == [win]
+        assert not isolated_settings.value(guide_dialog.FIRST_RUN_KEY)
+        win.show()
+        dlg = show_guide_on_first_run(win, isolated_settings)
+        assert isinstance(dlg, GuideDialog) and dlg.isVisible()
+        assert str(isolated_settings.value(guide_dialog.FIRST_RUN_KEY)).lower() == "true"
+        dlg.close()
+        assert show_guide_on_first_run(win, isolated_settings) is None   # once only
     finally:
+        win.close()
+
+
+def test_a_window_saved_on_a_missing_monitor_comes_back_on_screen(qapp, isolated_settings, temp_workspace,
+                                                                  provider_store):
+    win = _window(isolated_settings, temp_workspace, provider_store)
+    win.move(-20000, -20000)
+    win.save_geometry()
+    win.close()
+    again = _window(isolated_settings, temp_workspace, provider_store)
+    try:
+        screen = qapp.primaryScreen().availableGeometry()
+        assert screen.intersects(again.frameGeometry())
+    finally:
+        again.close()
+
+
+def test_hub_update_result_and_download_progress_are_shown(qapp, isolated_settings, temp_workspace,
+                                                           provider_store):
+    from plumbcenter.gui.pages.updates import download_text, report_hub_update
+    assert download_text(45 * 2**20, 90 * 2**20) == "Downloading 50%"
+    assert download_text(12 * 2**20, 0) == "Downloading 12 MB"
+    win = _window(isolated_settings, temp_workspace, provider_store)
+    try:
+        report_hub_update(win.toast, None)
+        assert not win.toast._toasts
+        report_hub_update(win.toast, {"ok": False, "version": "1.3.2", "reason": "the folder stayed in use"})
+        report_hub_update(win.toast, {"ok": True, "version": "1.3.2", "reason": ""})
+        texts = {t.property("toastTone"): t.label.text() for t in win.toast._toasts}
+        assert texts["danger"] == "Update to 1.3.2 failed: the folder stayed in use. Nothing was changed."
+        assert texts["success"] == "PlumbCenter updated to 1.3.2."
+    finally:
+        win.close()
+
+
+def test_the_hub_row_shows_download_progress(qapp, isolated_settings, temp_workspace, provider_store):
+    gate = threading.Event()
+
+    def apply(app_id, root=None, progress=None):
+        progress(30 * 2**20, 90 * 2**20)
+        gate.wait(10)
+        return {"ok": True, "action": "downloaded", "tag": "v9.0.0", "path": str(temp_workspace / "x.zip")}
+
+    win = _window(isolated_settings, temp_workspace, provider_store)
+    try:
+        page = win.updates_page
+        page._checker = lambda root: [_status("plumbcenter", "PlumbCenter", True, "1.0.0", "9.0.0", "update", True)]
+        page._apply = apply
+        page.check()
+        assert _pump(qapp, lambda: "plumbcenter" in page._rows)
+        page._enqueue("plumbcenter")
+        assert _pump(qapp, lambda: page._rows["plumbcenter"].action_btn.text() == "Downloading 33%")
+    finally:
+        gate.set()
         win.close()

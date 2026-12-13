@@ -354,6 +354,11 @@ class MainWindow(QMainWindow):
         geo = self.settings.value("window/geometry")
         if isinstance(geo, (QByteArray, bytes)) and geo:
             self.restoreGeometry(geo)
+            # Saved on a monitor that is gone (unplugged, or another layout): come back on screen.
+            screens = [s.availableGeometry() for s in QApplication.screens()]
+            primary = QApplication.primaryScreen()
+            if primary is not None and not any(g.intersects(self.frameGeometry()) for g in screens):
+                self.move(primary.availableGeometry().topLeft())
         state = self.settings.value("window/splitter/processes")
         if isinstance(state, (QByteArray, bytes)) and state:
             self.processes_page.splitter.restoreState(state)

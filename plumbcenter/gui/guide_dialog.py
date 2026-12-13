@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton,
                                QVBoxLayout, QWidget)
@@ -183,10 +183,20 @@ def install_guide(window: QWidget) -> None:
 FIRST_RUN_KEY = "guide/first_run_shown"
 
 
-def show_guide_on_first_run(window: QWidget, settings) -> Optional[GuideDialog]:
-    """Open the tours once, the first time PlumbCenter starts on this computer."""
+def show_guide_on_first_run(window: QWidget, settings, tries: int = 20) -> Optional[GuideDialog]:
+    """Open the tours once, the first time PlumbCenter starts on this computer.
+
+    Waits until the main window is on screen (a dialog opened before it has nothing to sit on), and
+    records the tour as seen only once it is visible, so a start that never showed it tries again.
+    """
     if str(settings.value(FIRST_RUN_KEY, "")).lower() in ("1", "true"):
         return None
-    settings.setValue(FIRST_RUN_KEY, True)
-    settings.sync()
-    return open_guide(window)
+    if not window.isVisible() or window.isMinimized():
+        if tries > 0:
+            QTimer.singleShot(500, lambda: show_guide_on_first_run(window, settings, tries - 1))
+        return None
+    dlg = open_guide(window)
+    if dlg is not None and dlg.isVisible():
+        settings.setValue(FIRST_RUN_KEY, True)
+        settings.sync()
+    return dlg

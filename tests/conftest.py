@@ -37,6 +37,12 @@ def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(shortcuts, "programs_dir", lambda: start_menu)
     monkeypatch.setattr(outside, "_tool_roots", lambda app: [])
     monkeypatch.setattr(outside, "_registry_version", lambda name: None)
+    # ...nor open real Explorer or browser windows on the developer's desktop ("Open folder", downloads).
+    import os
+    import webbrowser
+    if hasattr(os, "startfile"):
+        monkeypatch.setattr(os, "startfile", lambda *a, **k: None)
+    monkeypatch.setattr(webbrowser, "open", lambda *a, **k: True)
 
 
 _EXIT_STATUS = 0
