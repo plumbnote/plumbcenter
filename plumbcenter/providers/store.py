@@ -207,10 +207,10 @@ class ProviderStore:
         self._write(data)
 
     def set_default(self, app_id, provider_id) -> None:
-        from ..registry import get_app
+        from ..registry import get_app, unknown_app_message
 
         if not isinstance(app_id, str) or get_app(app_id) is None:
-            raise ProviderError(f"unknown app: {app_id}")
+            raise ProviderError(unknown_app_message(str(app_id)))
         app = get_app(app_id)
         data = self._load()
         if provider_id is None:

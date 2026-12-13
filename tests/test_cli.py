@@ -143,7 +143,7 @@ class TestCLI(unittest.TestCase):
             installer.clone_url_for = original
         # The fixture checkout is dirty, so the update is refused: one line, exit 1, no traceback.
         self.assertEqual(exit_code, 1)
-        self.assertIn('plumbcenter: plumbdoctor:', err)
+        self.assertIn('plumbcenter: error: plumbdoctor:', err)
         self.assertNotIn('Traceback', err)
 
     # -----------------------------------------------------------------

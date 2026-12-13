@@ -32,7 +32,7 @@ def test_1_a_provider_is_down(tmp_path, monkeypatch):
 def test_2_usage_or_input_error(tmp_path, argv, capsys):
     assert cli.main(["--root", str(tmp_path), *argv]) == 2   # unknown app / not installed
     err = capsys.readouterr().err
-    assert err.startswith("plumbcenter: ") and "Traceback" not in err
+    assert err.startswith("plumbcenter: error: ") and "Traceback" not in err
 
 
 def test_2_bad_flags():
@@ -53,7 +53,7 @@ def test_3_unexpected_error_is_one_line_unless_debug(tmp_path, monkeypatch, caps
 
     monkeypatch.setattr(cli.discovery, "scan", boom)
     assert cli.main(["--root", str(tmp_path), "list"]) == 3
-    assert capsys.readouterr().err == "plumbcenter: disk on fire\n"
+    assert capsys.readouterr().err == "plumbcenter: error: disk on fire\n"
     monkeypatch.setenv("PLUMB_DEBUG", "1")
     assert cli.main(["--root", str(tmp_path), "list"]) == 3
     assert "Traceback" in capsys.readouterr().err
@@ -65,7 +65,7 @@ def test_130_interrupted(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(cli.discovery, "scan", interrupt)
     assert cli.main(["--root", str(tmp_path), "list"]) == 130
-    assert capsys.readouterr().err == "plumbcenter: interrupted\n"
+    assert capsys.readouterr().err == "plumbcenter: error: interrupted\n"
 
 
 @pytest.mark.parametrize("app_code", [1, 7])

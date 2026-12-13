@@ -116,6 +116,15 @@ def test_cli_version(capsys):
     assert capsys.readouterr().out.startswith("plumbcenter ")
 
 
+def test_set_key_rejects_an_unknown_provider_before_reading_the_key(monkeypatch, capsys):
+    stdin = io.StringIO("sk-test-SENTINEL\n")
+    monkeypatch.setattr(sys, "stdin", stdin)
+    assert cli.main(["providers", "set-key", "opnai"]) == 2
+    assert stdin.tell() == 0   # the secret was never read
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "unknown provider: opnai" in err and "openai" in err
+
+
 def test_set_key_reads_stdin_and_keeps_the_key_out_of_files_and_output(tmp_path, monkeypatch, capsys):
     from plumbcenter.providers import secrets, store
 

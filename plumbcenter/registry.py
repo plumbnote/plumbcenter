@@ -116,3 +116,12 @@ REGISTRY: Tuple[AppSpec, ...] = (
 def get_app(app_id: str) -> Optional[AppSpec]:
     app_id = app_id.strip().lower()
     return next((a for a in REGISTRY if a.id == app_id), None)
+
+
+def unknown_app_message(app_id: str) -> str:
+    """One line that also says which ids exist, so a typo is fixed without opening --help."""
+    return f"unknown app: {app_id} (known apps: {', '.join(a.id for a in REGISTRY)})"
+
+
+def not_installed_message(app_id: str) -> str:
+    return f"{app_id} is not installed; install it first: plumbcenter install {app_id}"
