@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.2] - 2026-12-13
 
 ### Fixed
 - "Update PlumbCenter" now replaces the installed app. Before, it restarted the old version without saying
@@ -13,6 +13,11 @@
   (a 1.3.1 regression).
 - The first-run guided tour waits until the main window is on screen, and is marked as seen only once
   it has been shown. A window saved on a monitor that is no longer connected opens on the main screen.
+- PlumbDoctor, PlumbGate, PlumbScout and PlumbStudio launch with `pythonw.exe`, so no empty console window
+  opens next to them.
+- Update also upgrades an app's own installer venv next to its checkout (the copy the Start Menu
+  opens; PlumbGate's stayed at 1.2.0). The Updates page names that copy when it is older.
+- `install.ps1` no longer prints a stray "10% 0.0 of 0.0 MB" line for the checksum file.
 
 ### Upgrade notes
 - 1.3.0 and 1.3.1 still run the old update helper. If "Update PlumbCenter" restarts the same version,

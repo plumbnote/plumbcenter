@@ -16,7 +16,7 @@ From a source clone, `pip install -e .` instead of the first line.
 ## What you see
 
 ```text
-server:    plumbcenter 1.3.1
+server:    plumbcenter 1.3.2
 tools:     list_apps, app_status, get_reference
 resources: 15, e.g. plumbcenter://guide
 prompts:   get-started, fix-app, connect-agent

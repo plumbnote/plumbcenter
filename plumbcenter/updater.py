@@ -265,7 +265,24 @@ def check_updates(root=None, fetcher: Optional[Fetcher] = None,
             else:
                 us.state, us.message = "up-to-date", f"Up to date ({current})"
         out.append(us)
+    _flag_stale_outside_installs(out, by_id)
     return out
+
+
+def _flag_stale_outside_installs(out: List[UpdateStatus], by_id: Dict[str, AppStatus]) -> None:
+    """A checkout can be current while the app's own installer left an older venv behind, which is
+    what its Start Menu entry opens. Say so, and offer Update (it upgrades that venv too)."""
+    from . import outside
+    for us in out:
+        st = by_id.get(us.app_id)
+        if not (st and st.installed and st.app_path and not st.launch_version and us.latest):
+            continue
+        found = outside.describe(get_app(us.app_id))
+        if not found or found[0] == "desktop" or not found[2] or not is_newer(us.latest, found[2]):
+            continue
+        us.update_available, us.state = True, "update"
+        us.message = (f"{us.message}. The {us.name} your Start Menu opens ({found[0]} install in {found[1]}) "
+                      f"is {found[2]}; Update upgrades it to {us.latest}")
 
 
 def pick_asset(release: ReleaseInfo, prefer: Tuple[str, ...] = ("win64", ".zip")) -> Optional[ReleaseAsset]:
@@ -486,7 +503,7 @@ def apply_update(app_id: str, root=None, downloads_dir=None, fetcher: Optional[F
     problems: List[str] = []
     if status.installed and res.get("action") == "updated":
         problems += _reinstall_dependencies(app_id, root)
-    if status.app_path and status.launch_version is not None:   # Launch runs this build, so update it too
+    if status.app_path:   # a desktop build (Launch runs it) or a venv from the app's installer (Start Menu)
         desktop = _update_desktop_build(app_id, fetch)
         if isinstance(desktop, dict):
             res = {**res, "action": "updated", "desktop": desktop.get("ref")}
@@ -514,15 +531,17 @@ def _reinstall_dependencies(app_id: str, root=None) -> List[str]:
 
 
 def _update_desktop_build(app_id: str, fetch: Fetcher):
-    """The outside.update result when the desktop build was replaced, else a list of problems (empty
-    when it already was the newest release)."""
+    """Update the copy installed outside the workspace next to the checkout: a desktop build, or the
+    venv of the app's own installer that its Start Menu entry opens (PlumbGate stayed at 1.2.0).
+    The outside.update result when it was updated, else a list of problems (empty when it already
+    was the newest release, or is not an install PlumbCenter knows how to update)."""
     from . import outside
     try:
         return outside.update(app_id, fetcher=fetch)
     except UpdaterError as exc:
-        if "is up to date" in str(exc):
+        if "is up to date" in str(exc) or "could not tell how it was installed" in str(exc):
             return []
-        return [f"The desktop build Launch opens was not updated: {exc}."]
+        return [f"The copy installed outside PlumbCenter was not updated: {exc}."]
 
 
 def _cached_release_tag(app_id: str) -> Optional[str]:
