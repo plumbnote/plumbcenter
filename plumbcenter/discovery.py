@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -31,6 +32,7 @@ class AppStatus:
     commit: Optional[str]
     dirty: Optional[bool]
     actions: List[str]
+    app_path: Optional[str] = None   # an install outside the workspace (desktop build, pip/pipx/venv)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -82,6 +84,36 @@ def find_checkout(app: AppSpec, root: Path) -> Optional[Path]:
         if candidate.is_dir() and (candidate / ".git").exists():
             return candidate
     return None
+
+
+def find_installed(app: AppSpec) -> Optional[Path]:
+    """The app installed outside the workspace, best launcher first: a desktop build
+    (``%LOCALAPPDATA%\\Programs\\<Name>\\<Name>.exe``), then the ``<id>-gui`` script, then the ``<id>`` CLI,
+    from the family installers' folders or PATH."""
+    candidates: List[Path] = []
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        base = Path(local)
+        candidates.append(base / "Programs" / app.name / f"{app.name}.exe")
+        for script in (f"{app.id}-gui", app.id):
+            for folder in (app.name, app.id):   # same folder on Windows; the installers differ in case
+                candidates += [base / folder / "bin" / f"{script}.exe", base / folder / "venv" / "Scripts" / f"{script}.exe"]
+    for path in candidates:
+        if path.is_file():
+            return path
+    for script in (f"{app.id}-gui", app.id):
+        found = shutil.which(script)
+        if found:
+            return Path(found)
+    return None
+
+
+def launcher_kind(app: AppSpec, path: Path) -> str:
+    """``desktop`` (a packaged app), ``gui`` (the ``<id>-gui`` script) or ``cli``."""
+    folder = path.parent
+    if folder.name.lower() == app.name.lower() and folder.parent.name.lower() == "programs":
+        return "desktop"   # named like the CLI (PlumbCheck.exe), so tell it by its install folder
+    return "gui" if path.stem.lower() == f"{app.id}-gui" else "cli"
 
 
 def _run_git(path: Path, args: List[str], timeout: int = 15) -> Optional[str]:
@@ -171,6 +203,7 @@ def _status_for(app: AppSpec, root: Path) -> AppStatus:
         commit=commit,
         dirty=dirty,
         actions=[a.name for a in app.actions],
+        app_path=str(found) if (found := find_installed(app)) else None,
     )
 
 
