@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://plumbnote.github.io/plumbcenter/schema/check-report.schema.json",
+  "title": "plumbcenter check report",
+  "description": "Output of `plumbcenter check --format json` (and of `--out report.json`).",
+  "type": "object",
+  "required": ["tool", "version", "demo", "generated_at", "summary", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "tool": {"const": "plumbcenter"},
+    "version": {"type": "string", "description": "PlumbCenter version that wrote the report"},
+    "demo": {"type": "boolean", "description": "true when --demo ran each app's demo action"},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "summary": {
+      "type": "object",
+      "required": ["total", "passed", "failed", "skipped"],
+      "additionalProperties": false,
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0}
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["app", "state", "status", "message", "fix", "action", "exit_code", "output", "duration_s"],
+        "additionalProperties": false,
+        "properties": {
+          "app": {"type": "string", "description": "app id, e.g. plumbscout"},
+          "state": {"enum": ["not-installed", "broken", "needs-setup", "update-available", "ready"],
+                    "description": "the same state `plumbcenter status` shows"},
+          "status": {"enum": ["passed", "failed", "skipped"]},
+          "message": {"type": "string"},
+          "fix": {"type": ["string", "null"], "description": "the command or click that moves the app forward"},
+          "action": {"type": ["string", "null"], "description": "the action --demo ran"},
+          "exit_code": {"type": ["integer", "null"]},
+          "output": {"type": "string", "description": "the tail of the action's output"},
+          "duration_s": {"type": "number", "minimum": 0}
+        }
+      }
+    }
+  }
+}

@@ -189,7 +189,7 @@ def _resolve(args, kind: str):
         return _fail(unknown_app_message(args.app), code=2)
     name = args.action
     if not name:
-        candidates = [a for a in app.actions if a.kind == kind]
+        candidates = [a for a in app.actions if a.kind == kind and not a.console]   # never open a terminal from one
         if not candidates:
             return _fail(f"{app.id} has no '{kind}' action", code=2)
         name = candidates[0].name
@@ -345,9 +345,18 @@ def _cmd_gui(args) -> int:
 
 def _cmd_updates(args) -> int:
     """Print cached update metadata; --refresh checks GitHub and rewrites the cache."""
-    from . import updater
+    from . import shared_settings, updater
 
+    if args.enable or args.disable:
+        if not shared_settings.save_setting("update_check", bool(args.enable)):
+            return _fail(f"could not write {shared_settings.settings_path()}", code=3)
+        print(f"update checks {'on' if args.enable else 'off'} ({shared_settings.settings_path()})")
+        if args.enable and updater.checks_disabled():
+            print(f"note: {updater.checks_disabled()}")
+        return 0
     if args.refresh:
+        if updater.checks_disabled():
+            return _fail(f"{updater.checks_disabled()}; `plumbcenter updates --enable` turns them back on", code=2)
         try:
             statuses = updater.check_updates(root=discovery.hub_root(args.root))
         except Exception as exc:  # noqa: BLE001 - check_updates already isolates per-app failures
@@ -382,6 +391,40 @@ def _cmd_updates(args) -> int:
             row.get("asset_name") or "-",
         ])
     print(_table(headers, table_rows))
+    return 0
+
+
+def _cmd_check(args) -> int:
+    from .check import CheckError, format_for, render, run_check, write_reports
+
+    try:
+        for out in args.out:
+            format_for(out)   # refuse a bad path before running any demo
+        report = run_check(args.apps, demo=args.demo, root=args.root)
+        text = render(report, args.format)
+        for path in write_reports(report, args.out):
+            print(f"wrote {path}", file=sys.stderr)
+    except CheckError as exc:
+        return _fail(str(exc), code=2)
+    print(text, end="")
+    return 1 if report["summary"]["failed"] else 0
+
+
+def _cmd_guide(args) -> int:
+    from .guide import TOURS, as_dict, as_text, get_tour
+
+    tours = TOURS
+    if args.tour:
+        tour = get_tour(args.tour)
+        if tour is None:
+            return _fail(f"unknown tour: {args.tour} (tours: {', '.join(t.id for t in TOURS)})")
+        tours = [tour]
+    if args.json:
+        print(json.dumps([t for t in as_dict() if t["id"] in {x.id for x in tours}], indent=2))
+        return 0
+    print(as_text(tours), end="")
+    if not args.tour:
+        print("In the desktop hub, press ? for the same tours.")
     return 0
 
 
@@ -564,7 +607,7 @@ def _cmd_skill(args) -> int:
     return 0
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="plumbcenter",
         description="PlumbCenter: install, update, set up and launch the Plumbnote apps, and keep "
@@ -577,6 +620,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                "  plumbcenter start plumbdoctor      open its window\n"
                "  plumbcenter providers set-key openai\n"
                "  plumbcenter gui                    the desktop hub\n"
+               "  plumbcenter guide                  step-by-step tours\n"
+               "  plumbcenter check --demo --out report.html\n"
                "  plumbcenter mcp setup --all        connect Claude, Cursor, VS Code or a terminal agent\n"
                "\n"
                "exit codes (shared by all Plumb apps):\n"
@@ -676,7 +721,28 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--json", action="store_true", help="JSON output")
     p.add_argument("--refresh", action="store_true", help="check GitHub and rewrite the cache (network)")
     p.add_argument("--no-cache", action="store_true", help="with --refresh, do not write the cache")
+    onoff = p.add_mutually_exclusive_group()
+    onoff.add_argument("--disable", action="store_true",
+                       help="turn off every GitHub release check (writes \"update_check\": false to settings.json)")
+    onoff.add_argument("--enable", action="store_true", help="turn release checks back on")
     p.set_defaults(func=_cmd_updates)
+
+    p = sub.add_parser("check", help="check that apps can run (optionally their demos) and write reports",
+                       description="One result per app: fails when it is not installed (if named), broken or "
+                                   "needs setup, or with --demo when its demo fails. Exit 1 when any fails.")
+    p.add_argument("apps", nargs="*", help="app ids (default: every installed app)")
+    p.add_argument("--demo", action="store_true", help="also run each app's demo action (runs the app's code)")
+    p.add_argument("--format", choices=["text", "json", "md", "html", "junit"], default="text",
+                   help="what to print (default: text)")
+    p.add_argument("--out", action="append", default=[], metavar="FILE",
+                   help="also write a report; the extension picks the format: .html .json .xml (JUnit) .md "
+                        ".txt (repeatable)")
+    p.set_defaults(func=_cmd_check)
+
+    p = sub.add_parser("guide", help="step-by-step tours of PlumbCenter (the same as ? in the desktop hub)")
+    p.add_argument("tour", nargs="?", help="one tour id: first-app, providers, processes, updates, help")
+    p.add_argument("--json", action="store_true", help="JSON output")
+    p.set_defaults(func=_cmd_guide)
 
     p = sub.add_parser("diagnostics", help="write a redacted diagnostics bundle (.json or .zip)")
     p.add_argument("out", nargs="?", default="plumbcenter-diagnostics.json", help="output file")
@@ -684,7 +750,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p = sub.add_parser("mcp", help="run the MCP server (stdio) for Claude, Cursor, VS Code and terminal agents",
                        description="With no subcommand: a read-only MCP server on stdin/stdout "
-                                   "(tools: list_apps, app_status). `mcp setup` connects a client.")
+                                   "(tools: list_apps, app_status, get_reference; resources and prompts). `mcp setup` connects a client.")
     p.set_defaults(func=_cmd_mcp)
     mcp_sub = p.add_subparsers(dest="mcp_command")
     p = mcp_sub.add_parser("setup", help="connect a client (default: print what each client needs, change nothing)")
@@ -721,8 +787,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                    help="show saved history instead of pinging (default last 10)")
     p.add_argument("--no-record", action="store_true", help="do not append a history snapshot")
     p.set_defaults(func=_cmd_providers_health)
+    return parser
 
-    args = parser.parse_args(argv)
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")  # app output may contain unicode; never crash the console

@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in PlumbCenter does not work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead. Report security vulnerabilities privately (SECURITY.md).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: The commands you ran or the buttons you clicked, and the output. Never include API keys.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PlumbCenter version
+      description: The output of `plumbcenter --version`.
+      placeholder: plumbcenter 1.2.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Windows 11, Python 3.12, installed with pipx
+    validations:
+      required: true
+  - type: checkboxes
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      options:
+        - label: I attached the file `plumbcenter diagnostics` wrote, after reading it (optional but helps a lot).

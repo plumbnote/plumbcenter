@@ -1,0 +1,13 @@
+{
+  "name": "plumbnote",
+  "owner": {"name": "Nikolas Stepan / Plumbnote", "url": "https://plumbnote.com"},
+  "metadata": {"description": "Claude Code plugins from Plumbnote."},
+  "plugins": [
+    {
+      "name": "plumbcenter",
+      "source": "./plugins/plumbcenter",
+      "description": "Which Plumbnote apps are installed, running or out of date, and what to run next.",
+      "version": "1.2.0"
+    }
+  ]
+}

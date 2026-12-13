@@ -38,10 +38,8 @@ jobs:
           if ($init -ne $tag) { throw "Tag $($env:REF_NAME) does not match plumbcenter/__init__.py version $init" }
           Write-Output "Releasing $init"
 
-      # plumbnote-common 0.2 (design system) is not on PyPI yet: install it from GitHub first.
-      # TODO before release: pin @v0.2.0 once that tag exists, then drop this step when it is on PyPI.
       - name: Install plumbnote-common
-        run: python -m pip install "plumbnote-common[qt] @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
+        run: python -m pip install "plumbnote-common[qt]>=0.2.1,<0.3"
 
       - name: Install package
         run: python -m pip install -e ".[dev]"

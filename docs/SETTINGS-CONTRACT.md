@@ -10,6 +10,7 @@ File: `settings.json` in `PLUMBNOTE_HOME` (default `~/.plumbnote`), next to `pro
 | --- | --- | --- |
 | `version` | `1` | PlumbCenter |
 | `theme` | `"dark"`, `"light"` or `"system"` (follow the OS) | any Plumbnote desktop app |
+| `update_check` | `true` or `false` (false turns off every GitHub release check) | PlumbCenter |
 
 Rules for every app that reads or writes the file:
 

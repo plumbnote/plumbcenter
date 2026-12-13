@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 
 from .registry import AppSpec, GITHUB_OWNER, REGISTRY, get_app
+from .proc import NO_WINDOW
 
 
 @dataclass
@@ -30,6 +32,7 @@ class AppStatus:
     commit: Optional[str]
     dirty: Optional[bool]
     actions: List[str]
+    app_path: Optional[str] = None   # an install outside the workspace (desktop build, pip/pipx/venv)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -83,6 +86,36 @@ def find_checkout(app: AppSpec, root: Path) -> Optional[Path]:
     return None
 
 
+def find_installed(app: AppSpec) -> Optional[Path]:
+    """The app installed outside the workspace, best launcher first: a desktop build
+    (``%LOCALAPPDATA%\\Programs\\<Name>\\<Name>.exe``), then the ``<id>-gui`` script, then the ``<id>`` CLI,
+    from the family installers' folders or PATH."""
+    candidates: List[Path] = []
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        base = Path(local)
+        candidates.append(base / "Programs" / app.name / f"{app.name}.exe")
+        for script in (f"{app.id}-gui", app.id):
+            for folder in (app.name, app.id):   # same folder on Windows; the installers differ in case
+                candidates += [base / folder / "bin" / f"{script}.exe", base / folder / "venv" / "Scripts" / f"{script}.exe"]
+    for path in candidates:
+        if path.is_file():
+            return path
+    for script in (f"{app.id}-gui", app.id):
+        found = shutil.which(script)
+        if found:
+            return Path(found)
+    return None
+
+
+def launcher_kind(app: AppSpec, path: Path) -> str:
+    """``desktop`` (a packaged app), ``gui`` (the ``<id>-gui`` script) or ``cli``."""
+    folder = path.parent
+    if folder.name.lower() == app.name.lower() and folder.parent.name.lower() == "programs":
+        return "desktop"   # named like the CLI (PlumbCheck.exe), so tell it by its install folder
+    return "gui" if path.stem.lower() == f"{app.id}-gui" else "cli"
+
+
 def _run_git(path: Path, args: List[str], timeout: int = 15) -> Optional[str]:
     """Run git command in path, return stdout stripped, or None on failure."""
     env = os.environ.copy()
@@ -95,7 +128,7 @@ def _run_git(path: Path, args: List[str], timeout: int = 15) -> Optional[str]:
             capture_output=True,
             text=True,
             timeout=timeout,
-            env=env,
+            env=env, **NO_WINDOW
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -170,6 +203,7 @@ def _status_for(app: AppSpec, root: Path) -> AppStatus:
         commit=commit,
         dirty=dirty,
         actions=[a.name for a in app.actions],
+        app_path=str(found) if (found := find_installed(app)) else None,
     )
 
 
@@ -305,29 +339,30 @@ def self_status(root=None) -> dict:
     checked is this package's checkout, not an app under that workspace.
     """
     from . import __version__
-    from .updater import is_newer   # late: updater imports this module
+    from .updater import checks_disabled, is_newer   # late: updater imports this module
 
     repo = _hub_repo(root)
     latest = None
-    error = ""
-    try:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{GITHUB_OWNER}/plumbcenter/releases/latest",
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": "plumbcenter",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.load(resp)
-            tag = data.get("tag_name")
-            latest = tag if isinstance(tag, str) and tag else None
-    except urllib.error.HTTPError as exc:
-        # No published release (or the repo is not visible) is not a transport failure.
-        if exc.code != 404:
-            error = f"HTTP {exc.code}"
-    except Exception as exc:
-        error = str(exc) or exc.__class__.__name__
+    error = checks_disabled() or ""
+    if not error:   # checks turned off: report why, make no request
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{GITHUB_OWNER}/plumbcenter/releases/latest",
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "plumbcenter",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.load(resp)
+                tag = data.get("tag_name")
+                latest = tag if isinstance(tag, str) and tag else None
+        except urllib.error.HTTPError as exc:
+            # No published release (or the repo is not visible) is not a transport failure.
+            if exc.code != 404:
+                error = f"HTTP {exc.code}"
+        except Exception as exc:
+            error = str(exc) or exc.__class__.__name__
 
     current = __version__
     update_available = bool(latest and not error and is_newer(latest, current))

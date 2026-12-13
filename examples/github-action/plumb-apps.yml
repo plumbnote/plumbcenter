@@ -1,0 +1,22 @@
+# Copy to .github/workflows/plumb-apps.yml in your repository.
+# Fails the pull request when PlumbScout's latest release no longer runs its demo on ubuntu-latest.
+name: Plumb apps
+on:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"   # also every Monday, to catch new app releases
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write   # only for the results comment
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: plumbnote/plumbcenter@main
+        with:
+          apps: plumbscout
+          install-from: action   # until a release with `check` (after 1.2.0) is on PyPI

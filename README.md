@@ -1,8 +1,20 @@
 # PlumbCenter
 
+<!-- mcp-name: io.github.plumbnote/plumbcenter -->
+
 One window and one CLI to install, launch, update and remove the Plumbnote open-source apps
 (PlumbCheck, PlumbCode, PlumbDoctor, PlumbGate, PlumbScout, PlumbStudio, PlumbBridge), with your
 AI provider keys entered once for all of them.
+
+**[Docs site](https://plumbnote.github.io/plumbcenter/)** ·
+[Quickstart](docs/QUICKSTART.md) ·
+[Connect your agent](docs/CONNECT_YOUR_AGENT.md) ·
+[Claude Code plugin](docs/CONNECT_YOUR_AGENT.md#claude-code-plugin-one-step) ·
+[GitHub Action](docs/GITHUB_ACTION.md) ·
+[Reports](docs/REPORTS.md) ·
+[Troubleshooting](docs/TROUBLESHOOTING.md) ·
+[Privacy](docs/PRIVACY.md) ·
+[Examples](examples/)
 
 ## Install
 
@@ -23,6 +35,8 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.
 ```sh
 pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/tags/v1.2.0.tar.gz"
 ```
+
+or from PyPI: `pipx install plumbcenter`.
 
 Needs Python 3.11+ and git. The installers use `pipx`, then `uv`, then a private virtualenv; they
 never need sudo or admin rights and do not edit your shell profile. They install the `v1.2.0`
@@ -68,9 +82,21 @@ the JSON without writing. Apps that are not installed or do not answer are liste
 For Claude.ai or Claude Desktop, zip the folder that holds the SKILL.md `plumbcenter skill path` prints, and upload it.
 The Windows exe works the same way: `PlumbCenter.exe mcp setup --client cursor`, `PlumbCenter.exe skill path`.
 
-Tools (read-only): `list_apps` (the 7 apps, installed or not, with a one-line purpose) and
-`app_status` (installed, running, update state and the command to run next, like `status`).
+Tools (read-only): `list_apps` (the 7 apps, installed or not, with a one-line purpose),
+`app_status` (installed, running, update state and the command to run next, like `status`) and
+`get_reference` (the guides, examples and report schema, for clients that only support tools).
+Resources serve the same guides (`plumbcenter://docs/...`), the guided tours, the examples and the
+`check` report schema; prompts: `get-started`, `fix-app`, `connect-agent`. Details in
+[docs/CONNECT_YOUR_AGENT.md](docs/CONNECT_YOUR_AGENT.md).
 Nothing installs, updates, removes, runs apps or touches keys through MCP.
+
+**Claude Code plugin**, one step (Claude Code 2.1.275 or later; the plugin's server runs `uvx plumbcenter mcp`):
+
+```text
+/plugin install plumbcenter --marketplace plumbnote/plumbcenter
+```
+
+Listed in the MCP Registry as `io.github.plumbnote/plumbcenter`.
 
 ChatGPT and Grok only connect to MCP servers on the internet, which PlumbCenter does not offer;
 there is no Grok CLI client to set up either.
@@ -86,12 +112,12 @@ plumbcenter providers set-key openai  # optional: one key for every app (hidden 
 
 PlumbDoctor needs Python 3.11+. `plumbcenter start plumbdoctor` opens its window;
 `plumbcenter uninstall plumbdoctor` asks first and refuses if the folder holds anything of yours.
-For development: `pip install -e ".[dev]"`. There is no Windows `.exe` download yet: it will be
-attached to the first GitHub release.
+For development: `pip install -e ".[dev]"`. The Windows build is attached to each
+[GitHub release](https://github.com/plumbnote/plumbcenter/releases).
 
 ![Apps page](docs/screenshots/apps-dark.png)
 
-Version 1.2.0 (prepared, not yet released; no PlumbCenter version has been tagged yet). Python 3.11+. The hub UI is PySide6. Provider API keys go in the OS keyring
+Version 1.2.0. Python 3.11+. The hub UI is PySide6. Provider API keys go in the OS keyring
 (service `plumbnote`, username = the provider id, as PlumbDoctor and PlumbStudio read it; on
 Windows without a keyring, a per-user DPAPI file `secrets/<id>.bin`). Keys are never written to
 `providers.json`, logs, or the screen. On Linux with no keyring backend, `providers set-key` refuses
@@ -122,6 +148,9 @@ launch and Set up stop with a message saying which version is needed.
 | `plumbcenter install <app>` / `update <app>` / `update --all` | Clone or fast-forward to the app's latest GitHub release tag (the default branch when it has no release). `--tag vX.Y.Z` picks a tag, `--main` follows the default branch |
 | `plumbcenter uninstall <app> [--yes] [--force] [--delete-ignored] [--foreign]` | Delete the checkout. Refuses uncommitted or unpushed work (`--force`), git-ignored files such as `.env` (`--delete-ignored`), and folders the hub did not install (`--foreign`) |
 | `plumbcenter updates [--json] [--refresh]` | Cached update metadata; `--refresh` checks GitHub |
+| `plumbcenter updates --disable` / `--enable` | Turn every GitHub release check off or on (or set `PLUMBNOTE_NO_UPDATE_CHECK=1`; see [Privacy](docs/PRIVACY.md)) |
+| `plumbcenter check [apps] [--demo] [--format F] [--out FILE]` | Can these apps run here? One result per app as text, JSON, Markdown, HTML or JUnit ([Reports](docs/REPORTS.md)). Exits 1 when one fails |
+| `plumbcenter guide [tour]` | Step-by-step tours; `?` in the desktop hub shows the same |
 | `plumbcenter run <app> [demo]` | Run a short action |
 | `plumbcenter start` / `stop` / `ps` / `logs` / `open` | Long-running actions |
 | `plumbcenter providers list [--json]` | Providers. Keys are never printed |
@@ -198,14 +227,14 @@ See [docs/PROVIDERS-CONTRACT.md](docs/PROVIDERS-CONTRACT.md) for the file format
   provider exposes it (OpenRouter today). Each sweep is added to a redacted local history so flapping providers
   are visible; `plumbcenter providers health --history 5` prints the rollup.
 
+- **?** (or F1) opens guided tours of each screen; `plumbcenter guide` prints them.
 - **Ctrl+K** opens the command palette. Window size and the Processes splitter are remembered.
 - **Theme** (Ctrl+T or Settings) is written to `~/.plumbnote/settings.json`; the hub follows changes other apps
   make to that file. Whether a sibling app reads it is up to that app (see `docs/SETTINGS-CONTRACT.md`).
 - **Diagnostics > Export bundle** makes a redacted `.zip`/`.json` you can attach to a bug report. Review it first.
 - A **system tray** icon offers quick launch for installed apps when the OS has a tray.
 
-Releases: no PlumbCenter release has been published yet. When the maintainer pushes a `vX.Y.Z` tag,
-the `Release` workflow builds the Windows exe and publishes it with a `.sha256` file, and builds an
+Releases: when the maintainer pushes a `vX.Y.Z` tag, the `Release` workflow builds the Windows exe and publishes it with a `.sha256` file, and builds an
 unsigned MSIX for Microsoft Store submission ([docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md)).
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
@@ -243,6 +272,29 @@ sentinel `sk-test-SENTINEL`.
 - `mcp setup` only adds its own entries to a client config: it keeps every other key and server, writes a `.bak` first, and changes nothing when the file is not valid JSON. To find which apps support MCP, `--all` starts each installed app's `mcp` server once and sends `initialize` (20 s limit).
 - The hub opens no network listener. Long-running apps you start (for example PlumbCheck Studio) are separate processes that choose their own port.
 - Logs can hold private launch links (PlumbCheck Studio prints a session token). The log viewer shows raw output, so do not share screenshots or copies of logs.
+
+## GitHub Action
+
+Fail CI when a Plumb app your project depends on stops running:
+
+```yaml
+- uses: actions/setup-python@v5
+  with:
+    python-version: "3.12"
+- uses: plumbnote/plumbcenter@main
+  with:
+    apps: plumbscout
+    install-from: action   # until a release with `check` (after 1.2.0) is on PyPI
+```
+
+It installs the apps at their latest release, runs their demos, and writes a job summary, a pull request
+comment and HTML, JSON, JUnit and Markdown reports. See [docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md).
+
+## Community
+
+[Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Roadmap](ROADMAP.md) ·
+[Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Privacy](docs/PRIVACY.md) ·
+[Blog](https://plumbnote.github.io/plumbcenter/blog.html) · [Benchmark](docs/BENCHMARK.md)
 
 ## More from Plumbnote
 

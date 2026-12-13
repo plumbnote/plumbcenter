@@ -1,0 +1,10 @@
+{
+  "name": "plumbcenter",
+  "version": "1.2.0",
+  "description": "Ask which Plumbnote apps are installed, running or out of date, and get the one command to run next. Read-only local MCP server plus the PlumbCenter skill.",
+  "author": {"name": "Nikolas Stepan / Plumbnote", "url": "https://plumbnote.com"},
+  "homepage": "https://plumbnote.github.io/plumbcenter/",
+  "repository": "https://github.com/plumbnote/plumbcenter",
+  "license": "MIT",
+  "keywords": ["plumbnote", "mcp", "desktop", "hub"]
+}

@@ -285,7 +285,9 @@ class AppCard(QFrame):
             tip = "\n".join(reasons) if reasons else f"Health: {label}"
             self.health_badge.set_badge(label, tone, tip)
         else:
-            if status.installed:
+            if not status.installed and status.app_path:
+                self.health_badge.set_badge("Installed", "success", f"Installed outside PlumbCenter at {status.app_path}")
+            elif status.installed:
                 if status.dirty:
                     self.health_badge.set_badge("Modified", "warning", "Uncommitted changes in git checkout")
                 else:
@@ -329,20 +331,32 @@ class AppCard(QFrame):
                 parts.append(self._running_url)
             self.meta_label.setText(" · ".join(parts) if parts else (status.path or "Installed"))
             self.meta_label.setToolTip(status.path or "")
+        elif status is not None and status.app_path:
+            self.meta_label.setText("Installed outside PlumbCenter")
+            self.meta_label.setToolTip(status.app_path)
         else:
             self.meta_label.setText(f"Repo: {self.spec.repo}")
             self.meta_label.setToolTip(self.spec.web_url)
 
     def _apply_visibility(self, installed: bool) -> None:
         is_running = bool(self._running_action)
-        self.install_btn.setVisible(not installed)
+        # Installed by its own installer, not cloned here: it can be launched, nothing else.
+        external = not installed and self._status is not None and bool(self._status.app_path)
+        self.install_btn.setVisible(not installed and not external)
         self.update_btn.setVisible(installed)
         self.setup_btn.setVisible(installed)
         self.folder_btn.setVisible(installed)
         self.uninstall_btn.setVisible(installed and not is_running)
-        self.stop_btn.setVisible(installed and is_running)
+        self.stop_btn.setVisible((installed or external) and is_running)
         self.logs_btn.setVisible(installed and (self._serve_action is not None))
 
+        if external:   # no checkout, so no demo script; Launch / Open in terminal only
+            self.demo_btn.setVisible(False)
+            self.primary_action_btn.setVisible(self._serve_action is not None)
+            if self._serve_action is not None:
+                self.primary_action_btn.setEnabled(not self._busy and not is_running)
+                self.primary_action_btn.setText("Running" if is_running else self._serve_action.label)
+            return
         if not installed:
             self.primary_action_btn.setVisible(False)
             self.demo_btn.setVisible(False)

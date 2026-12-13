@@ -17,7 +17,7 @@ def _first_command(app_id: str) -> Optional[str]:
     if app is None:
         return None
     for kind, verb in (("serve", "start"), ("run", "run")):
-        if any(a.kind == kind for a in app.actions):
+        if any(a.kind == kind and not a.console for a in app.actions):   # a terminal is no next step in one
             return f"plumbcenter {verb} {app_id}"
     return None
 
