@@ -9,8 +9,8 @@ from typing import Optional
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QPushButton,
+                               QVBoxLayout, QWidget)
 
 from ..guide import TOURS
 
@@ -23,7 +23,7 @@ class GuideDialog(QDialog):
         self._window = window
         self.setWindowTitle("PlumbCenter guide")
         self.setModal(False)
-        self.resize(640, 340)
+        self.resize(760, 400)
         self._tour = 0
         self._step = 0
 
@@ -31,41 +31,79 @@ class GuideDialog(QDialog):
         self.tours.setAccessibleName("Tours")
         for tour in TOURS:
             self.tours.addItem(tour.title)
-        self.tours.setMaximumWidth(220)
+        self.tours.setFixedWidth(250)
+        self.tours.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.tours.currentRowChanged.connect(self.start_tour)
 
-        self.counter = QLabel(self)
-        self.counter.setProperty("role", "muted")
-        self.title = QLabel(self)
-        self.title.setProperty("role", "pageTitle")
-        self.body = QLabel(self)
+        # Step card: badge, title, body, then the matching terminal command in a mono subpanel.
+        card = QFrame(self)
+        card.setProperty("panel", True)
+        self.counter = QLabel(card)
+        self.counter.setProperty("badge", True)
+        self.counter.setProperty("badgeTone", "info")
+        self.title = QLabel(card)
+        self.title.setProperty("role", "sectionTitle")
+        self.body = QLabel(card)
+        self.body.setProperty("role", "cardBody")
         self.body.setWordWrap(True)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.cli = QLabel(self)
-        self.cli.setProperty("role", "muted")
+        self.cli_box = QFrame(card)
+        self.cli_box.setProperty("subpanel", True)
+        cli_lay = QVBoxLayout(self.cli_box)
+        cli_lay.setContentsMargins(10, 8, 10, 8)
+        cli_lay.setSpacing(2)
+        cli_caption = QLabel("In a terminal", self.cli_box)
+        cli_caption.setProperty("role", "muted")
+        self.cli = QLabel(self.cli_box)
+        self.cli.setProperty("role", "mono")
         self.cli.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        cli_lay.addWidget(cli_caption)
+        cli_lay.addWidget(self.cli)
+        card_lay = QVBoxLayout(card)
+        card_lay.setContentsMargins(16, 14, 16, 14)
+        card_lay.setSpacing(8)
+        card_lay.addWidget(self.counter, 0, Qt.AlignmentFlag.AlignLeft)
+        card_lay.addWidget(self.title)
+        card_lay.addWidget(self.body)
+        card_lay.addStretch(1)
+        card_lay.addWidget(self.cli_box)
 
         self.back_btn = QPushButton("Back", self)
         self.back_btn.clicked.connect(lambda: self.show_step(self._step - 1))
         self.next_btn = QPushButton("Next", self)
+        self.next_btn.setProperty("variant", "primary")
         self.next_btn.setDefault(True)
         self.next_btn.clicked.connect(self._next)
         close_btn = QPushButton("Close", self)
+        close_btn.setProperty("variant", "ghost")
         close_btn.clicked.connect(self.close)
 
+        header = QLabel("Guided tours", self)
+        header.setProperty("role", "pageTitle")
+        sub = QLabel("Each step opens the screen it explains. Press ? or F1 any time.", self)
+        sub.setProperty("role", "pageSubtitle")
+
         right = QVBoxLayout()
-        for w in (self.counter, self.title, self.body, self.cli):
-            right.addWidget(w)
-        right.addStretch(1)
+        right.setSpacing(12)
+        right.addWidget(card, 1)
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addWidget(close_btn)
         buttons.addStretch(1)
         buttons.addWidget(self.back_btn)
         buttons.addWidget(self.next_btn)
         right.addLayout(buttons)
-        layout = QHBoxLayout(self)
-        layout.addWidget(self.tours)
-        layout.addLayout(right, 1)
+        body_row = QHBoxLayout()
+        body_row.setSpacing(16)
+        body_row.addWidget(self.tours)
+        body_row.addLayout(right, 1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(4)
+        layout.addWidget(header)
+        layout.addWidget(sub)
+        layout.addSpacing(12)
+        layout.addLayout(body_row, 1)
         self.tours.setCurrentRow(0)
 
     def start_tour(self, index: int) -> None:
@@ -77,10 +115,11 @@ class GuideDialog(QDialog):
         steps = TOURS[self._tour].steps
         self._step = max(0, min(index, len(steps) - 1))
         step = steps[self._step]
-        self.counter.setText(f"{TOURS[self._tour].title} · step {self._step + 1} of {len(steps)}")
+        self.counter.setText(f"Step {self._step + 1} of {len(steps)}")
         self.title.setText(step.title)
         self.body.setText(step.body)
-        self.cli.setText(f"In a terminal: {step.cli}" if step.cli else "")
+        self.cli.setText(step.cli or "")
+        self.cli_box.setVisible(bool(step.cli))
         self.back_btn.setEnabled(self._step > 0)
         last_tour = self._tour == len(TOURS) - 1
         self.next_btn.setText("Done" if self._step == len(steps) - 1 and last_tour else
@@ -128,4 +167,5 @@ def install_guide(window: QWidget) -> None:
     QShortcut(QKeySequence("F1"), window).activated.connect(lambda: open_guide(window))
     hint = getattr(window, "status_hint_label", None)
     if hint is not None:
-        hint.setText(hint.text() + " · ? guide")
+        hint.setText(hint.text() + "  ·  ?  Guide")
+        hint.setToolTip(hint.toolTip() + " · ? or F1 guided tours")
