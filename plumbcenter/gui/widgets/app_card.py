@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from ...discovery import AppStatus
 from ...registry import AppSpec
-from ..icons import make_app_tile
+from ..icons import make_app_tile, make_nav_icon
 from .badge import Badge
 
 
@@ -64,20 +64,20 @@ class AppCard(QFrame):
         self.setMinimumWidth(320)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(16, 14, 14, 12)
+        root.setSpacing(8)
 
         # Top row: monogram tile + title + badges
         top = QHBoxLayout()
         top.setSpacing(12)
 
         self.icon_label = QLabel(self)
-        self.icon_label.setPixmap(make_app_tile(spec.id, 44))
-        self.icon_label.setFixedSize(44, 44)
+        self.icon_label.setPixmap(make_app_tile(spec.id, 36))
+        self.icon_label.setFixedSize(36, 36)
         top.addWidget(self.icon_label, 0, Qt.AlignmentFlag.AlignTop)
 
         title_col = QVBoxLayout()
-        title_col.setSpacing(4)
+        title_col.setSpacing(3)
 
         name_row = QHBoxLayout()
         name_row.setSpacing(6)
@@ -117,7 +117,6 @@ class AppCard(QFrame):
         self.tagline_label = QLabel(spec.tagline, self)
         self.tagline_label.setProperty("role", "cardBody")
         self.tagline_label.setWordWrap(True)
-        self.tagline_label.setMinimumHeight(34)
         root.addWidget(self.tagline_label)
 
         # What to do next (broken, needs set up, update available). Hidden when there is nothing to do.
@@ -132,7 +131,7 @@ class AppCard(QFrame):
         meta_row = QHBoxLayout()
         meta_row.setSpacing(8)
 
-        self.meta_label = QLabel("Not installed", self)
+        self.meta_label = QLabel("Checking the workspace…", self)
         self.meta_label.setProperty("role", "muted")
         self.meta_label.setWordWrap(False)
         meta_row.addWidget(self.meta_label, 1)
@@ -188,11 +187,6 @@ class AppCard(QFrame):
         actions_row.addWidget(self.stop_btn)
 
         actions_row.addStretch(1)
-        root.addLayout(actions_row)
-
-        # Second row: managing the checkout. One row clipped the labels on a normal-width card.
-        actions_row = QHBoxLayout()
-        actions_row.setSpacing(5)
 
         self.update_btn = QPushButton("Update", self)
         self.update_btn.setProperty("size", "sm")
@@ -208,7 +202,9 @@ class AppCard(QFrame):
         self.setup_btn.clicked.connect(lambda: self.setup_clicked.emit(self.spec.id))
         actions_row.addWidget(self.setup_btn)
 
-        self.logs_btn = QPushButton("Logs", self)
+        # Icon-only: they are the least used actions. Names stay for screen readers and tooltips.
+        self.logs_btn = QPushButton("", self)
+        self.logs_btn.setAccessibleName("Logs")
         self.logs_btn.setProperty("variant", "ghost")
         self.logs_btn.setProperty("size", "sm")
         self.logs_btn.setToolTip("View live process logs")
@@ -216,7 +212,8 @@ class AppCard(QFrame):
         self.logs_btn.clicked.connect(self._on_logs_action)
         actions_row.addWidget(self.logs_btn)
 
-        self.folder_btn = QPushButton("Folder", self)
+        self.folder_btn = QPushButton("", self)
+        self.folder_btn.setAccessibleName("Open folder")
         self.folder_btn.setProperty("variant", "ghost")
         self.folder_btn.setProperty("size", "sm")
         self.folder_btn.setToolTip("Open local checkout folder")
@@ -224,13 +221,13 @@ class AppCard(QFrame):
         self.folder_btn.clicked.connect(lambda: self.open_folder_clicked.emit(self.spec.id))
         actions_row.addWidget(self.folder_btn)
 
-        self.uninstall_btn = QPushButton("Uninstall", self)
+        self.uninstall_btn = QPushButton("", self)
+        self.uninstall_btn.setAccessibleName("Uninstall")
         self.uninstall_btn.setProperty("variant", "ghost")
         self.uninstall_btn.setProperty("size", "sm")
         self.uninstall_btn.setToolTip("Delete the local checkout (asks first)")
         self.uninstall_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.uninstall_btn.clicked.connect(lambda: self.uninstall_clicked.emit(self.spec.id))
-        actions_row.addStretch(1)
         actions_row.addWidget(self.uninstall_btn)
 
         root.addLayout(actions_row)
@@ -238,6 +235,13 @@ class AppCard(QFrame):
         self._serve_action = next((a for a in spec.actions if a.kind == "serve"), None)
         self._run_action = next((a for a in spec.actions if a.kind == "run"), None)
         self._apply_visibility(installed=False)
+        self.install_btn.setVisible(False)   # unknown until the first scan: offer no action yet
+
+    def apply_tokens(self, tokens) -> None:
+        """Tint the icon-only buttons for the current theme."""
+        for btn, name in ((self.logs_btn, "scroll-text"), (self.folder_btn, "folder-open"),
+                          (self.uninstall_btn, "trash-2")):
+            btn.setIcon(make_nav_icon(name, tokens.text_muted))
 
     def set_busy(self, busy: bool, status_text: Optional[str] = None) -> None:
         self._busy = busy

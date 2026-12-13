@@ -38,6 +38,9 @@ jobs:
           if ($init -ne $tag) { throw "Tag $($env:REF_NAME) does not match plumbcenter/__init__.py version $init" }
           Write-Output "Releasing $init"
 
+      - name: Install plumbnote-common
+        run: python -m pip install "plumbnote-common[qt]>=0.2.1,<0.3"
+
       - name: Install package
         run: python -m pip install -e ".[dev]"
 

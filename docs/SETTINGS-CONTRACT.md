@@ -9,7 +9,8 @@ File: `settings.json` in `PLUMBNOTE_HOME` (default `~/.plumbnote`), next to `pro
 | Key | Values | Owner |
 | --- | --- | --- |
 | `version` | `1` | PlumbCenter |
-| `theme` | `"dark"` or `"light"` | any Plumbnote desktop app |
+| `theme` | `"dark"`, `"light"` or `"system"` (follow the OS) | any Plumbnote desktop app |
+| `update_check` | `true` or `false` (false turns off every GitHub release check) | PlumbCenter |
 
 Rules for every app that reads or writes the file:
 
@@ -23,3 +24,7 @@ Rules for every app that reads or writes the file:
 PlumbCenter writes `theme` when you switch Dark/Light and adopts a different value written by another app.
 It does not know which sibling apps implement this contract; until a sibling reads `settings.json`
 it keeps its own theme.
+
+`"system"` was added after PlumbCenter 1.2.0. It is additive: an app that only knows `"dark"` and `"light"`
+treats it as invalid (rule 3) and keeps its own theme. Apps on the shared design system
+(`plumbnote_common.qt.resolve_theme`) follow the OS and switch live when it changes.

@@ -12,6 +12,8 @@ from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication
 
+from plumbnote_common.qt import load_fonts
+
 from .icons import make_brand_icon
 from .mainwindow import MainWindow
 
@@ -38,6 +40,7 @@ def create_application(argv: Optional[Sequence[str]] = None) -> QApplication:
     if app is None:
         app = QApplication(list(argv) if argv is not None else sys.argv)
     _ensure_offscreen_fonts()
+    load_fonts()   # bundled Inter + JetBrains Mono (OFL), so every OS renders the same type
     app.setOrganizationName("Plumbnote")
     app.setApplicationName("PlumbCenter")
     app.setApplicationDisplayName("PlumbCenter")
@@ -64,7 +67,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     qt_args = [a for a in args if a not in ("--smoke-test", "--minimized", "--check-updates")]
     app = create_application(qt_args)
     settings = QSettings("Plumbnote", "PlumbCenter")
-    window = MainWindow(settings=settings, provider_store=_default_provider_store())
+    store = _default_provider_store()
+    window = MainWindow(settings=settings, provider_store=store)
     if minimized:
         window.showMinimized()
     else:
@@ -73,6 +77,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         window.enable_tray()   # no-op where the OS has no system tray
         if check_updates:
             QTimer.singleShot(0, window.updates_page.check)
+    if store is not None:
+        # Pick the key backend off the UI thread once the window is up (keyring's probe is slow).
+        from .tasks import run_in_background
+        QTimer.singleShot(0, lambda: run_in_background(lambda: store.secrets))
     if smoke:  # launch check used by packaging/smoke_exe.ps1: show, then exit 0
         window.show()
         QTimer.singleShot(1500, app.quit)

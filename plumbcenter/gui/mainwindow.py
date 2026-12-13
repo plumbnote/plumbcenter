@@ -1,4 +1,4 @@
-"""Main window for PlumbCenter: Creative-Cloud-style left sidebar + stacked pages."""
+"""Main window for PlumbCenter: sidebar navigation + stacked pages, styled by the shared design system."""
 
 from __future__ import annotations
 
@@ -31,7 +31,10 @@ from .pages.settings import SettingsPage
 from .pages.updates import UpdatesPage
 from .guide_dialog import install_guide
 from .tray import TrayController
-from .theme import build_stylesheet, get_tokens
+from plumbnote_common import design as pn_design
+from plumbnote_common import qt as pn
+
+from .theme import APP_ID, get_tokens, normalize_theme
 from .widgets.palette import Command, CommandPalette
 from .widgets.toast import ToastManager
 
@@ -47,7 +50,7 @@ NAV_ITEMS: List[Tuple[str, str, str]] = [
 
 
 class MainWindow(QMainWindow):
-    """Creative-Cloud-style desktop hub main window."""
+    """PlumbCenter's main window."""
 
     THEME_POLL_MS = 1000
 
@@ -62,12 +65,13 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__(parent)
         self.settings = settings or QSettings("Plumbnote", "PlumbCenter")
-        self._theme: str = str(self.settings.value("ui/theme", "dark") or "dark").lower()
-        if self._theme not in ("dark", "light"):
-            self._theme = "dark"
+        # Preference: "dark", "light" or "system" (follows the OS).
+        self._theme: str = normalize_theme(self.settings.value("ui/theme", "dark") or "dark")
         shared_theme = shared_settings.load_theme()      # the shared file wins so sibling apps stay in sync
         if shared_theme:
             self._theme = shared_theme
+        # Style the app before any widget exists: restyling a built window costs ~100 ms.
+        self._resolved_theme = self._style_app(self._theme)
         self._tray: Optional[TrayController] = None
 
         saved_root = self.settings.value("workspace/root", "")
@@ -93,40 +97,29 @@ class MainWindow(QMainWindow):
         # === Left Sidebar ===
         self.sidebar = QFrame(central)
         self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(220)
+        self.sidebar.setFixedWidth(pn_design.SIDEBAR_WIDTH)
         sb_layout = QVBoxLayout(self.sidebar)
-        sb_layout.setContentsMargins(14, 18, 14, 14)
-        sb_layout.setSpacing(8)
+        sb_layout.setContentsMargins(10, 14, 10, 10)
+        sb_layout.setSpacing(2)
 
         # Brand block
         brand_row = QHBoxLayout()
-        brand_row.setSpacing(10)
+        brand_row.setContentsMargins(6, 0, 0, 0)
+        brand_row.setSpacing(9)
         logo_lbl = QLabel(self.sidebar)
-        logo_lbl.setPixmap(make_brand_pixmap(36))
-        logo_lbl.setFixedSize(36, 36)
+        logo_lbl.setPixmap(make_brand_pixmap(22))
+        logo_lbl.setFixedSize(22, 22)
         brand_row.addWidget(logo_lbl)
-
-        brand_text = QVBoxLayout()
-        brand_text.setSpacing(1)
         title_lbl = QLabel("PlumbCenter", self.sidebar)
         title_lbl.setObjectName("brandTitle")
-        sub_lbl = QLabel("Plumbnote Hub", self.sidebar)
-        sub_lbl.setObjectName("brandSubtitle")
-        brand_text.addWidget(title_lbl)
-        brand_text.addWidget(sub_lbl)
-        brand_row.addLayout(brand_text, 1)
+        brand_row.addWidget(title_lbl, 1)
         sb_layout.addLayout(brand_row)
-
-        divider = QFrame(self.sidebar)
-        divider.setObjectName("sidebarDivider")
-        sb_layout.addSpacing(6)
-        sb_layout.addWidget(divider)
-        sb_layout.addSpacing(6)
+        sb_layout.addSpacing(16)
 
         # Nav buttons
         self.nav_buttons: Dict[str, QPushButton] = {}
         for idx, (key, label, tip) in enumerate(NAV_ITEMS):
-            btn = QPushButton(f"  {label}", self.sidebar)
+            btn = QPushButton(f" {label}", self.sidebar)
             btn.setProperty("navItem", True)
             btn.setProperty("active", False)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -140,9 +133,9 @@ class MainWindow(QMainWindow):
 
         sb_layout.addStretch(1)
 
-        # Sidebar footer: quick theme toggle + version
+        # Sidebar footer: quick theme toggle
         self.theme_toggle_btn = QPushButton("", self.sidebar)
-        self.theme_toggle_btn.setProperty("variant", "ghost")
+        self.theme_toggle_btn.setProperty("navItem", True)
         self.theme_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.theme_toggle_btn.setToolTip("Toggle dark / light theme (Ctrl+T)")
         self.theme_toggle_btn.setAccessibleName("Toggle theme")
@@ -151,11 +144,6 @@ class MainWindow(QMainWindow):
 
         theme_shortcut = QShortcut(QKeySequence("Ctrl+T"), self)
         theme_shortcut.activated.connect(self.toggle_theme)
-
-        ver_lbl = QLabel(f"v{__version__}", self.sidebar)
-        ver_lbl.setProperty("role", "muted")
-        ver_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sb_layout.addWidget(ver_lbl)
 
         body.addWidget(self.sidebar)
 
@@ -188,6 +176,7 @@ class MainWindow(QMainWindow):
             workspace_root=self._workspace_root,
             toast=self.toast,
             parent=self.stack,
+            on_open_apps=lambda: self.navigate("apps"),
         )
         self.updates_page = UpdatesPage(
             workspace_root=self._workspace_root,
@@ -218,17 +207,20 @@ class MainWindow(QMainWindow):
         # === Bottom Status Bar ===
         self.status_bar_frame = QFrame(central)
         self.status_bar_frame.setObjectName("statusBar")
-        self.status_bar_frame.setFixedHeight(30)
+        self.status_bar_frame.setFixedHeight(26)
         st_layout = QHBoxLayout(self.status_bar_frame)
-        st_layout.setContentsMargins(16, 0, 16, 0)
+        st_layout.setContentsMargins(12, 0, 12, 0)
+        st_layout.setSpacing(16)
         self.status_workspace_label = QLabel(f"Workspace: {self._workspace_root}", self.status_bar_frame)
-        self.status_workspace_label.setProperty("role", "muted")
         self.status_workspace_label.setMinimumWidth(0)
+        self.status_workspace_label.setToolTip("Change it in Settings")
         st_layout.addWidget(self.status_workspace_label, 1)
 
-        self.status_hint_label = QLabel("Ctrl+K palette · Ctrl+1..6 navigate · Ctrl+T theme", self.status_bar_frame)
-        self.status_hint_label.setProperty("role", "muted")
+        self.status_hint_label = QLabel("Ctrl+K  Commands", self.status_bar_frame)
+        self.status_hint_label.setToolTip("Ctrl+1..6 switch pages · Ctrl+T switch theme")
         st_layout.addWidget(self.status_hint_label)
+        ver_lbl = QLabel(f"v{__version__}", self.status_bar_frame)
+        st_layout.addWidget(ver_lbl)
         outer.addWidget(self.status_bar_frame)
 
         # Apply initial theme and page
@@ -247,10 +239,19 @@ class MainWindow(QMainWindow):
         self._theme_timer.setInterval(self.THEME_POLL_MS)
         self._theme_timer.timeout.connect(self.poll_shared_theme)
         self._theme_timer.start()
+        app = QApplication.instance()
+        if app is not None:
+            pn.watch_system_theme(app, self._on_os_theme_changed)
 
     @property
     def current_theme(self) -> str:
+        """The preference: "dark", "light" or "system"."""
         return self._theme
+
+    @property
+    def resolved_theme(self) -> str:
+        """What is on screen: "dark" or "light"."""
+        return self._resolved_theme
 
     @property
     def workspace_root(self) -> Path:
@@ -274,7 +275,7 @@ class MainWindow(QMainWindow):
             page.on_activated()
 
     def set_theme(self, theme_name: str, write_shared: bool = True) -> None:
-        normalized = "light" if str(theme_name).lower() == "light" else "dark"
+        normalized = normalize_theme(theme_name)
         if normalized == self._theme:
             return
         self._theme = normalized
@@ -291,27 +292,37 @@ class MainWindow(QMainWindow):
         self.theme_changed.emit(normalized)
 
     def toggle_theme(self) -> None:
-        self.set_theme("light" if self._theme == "dark" else "dark")
+        self.set_theme("light" if self._resolved_theme == "dark" else "dark")
 
-    def apply_theme(self, theme_name: str) -> None:
-        qss = build_stylesheet(theme_name)
+    def _style_app(self, theme_name: str) -> str:
         app = QApplication.instance()
         if app is not None:
-            app.setStyleSheet(qss)
-        else:
-            self.setStyleSheet(qss)
-
+            return pn.apply_theme(app, theme_name, APP_ID)
         tokens = get_tokens(theme_name)
-        if theme_name == "dark":
-            self.theme_toggle_btn.setText("  Light mode")
-            self.theme_toggle_btn.setIcon(make_nav_icon("theme_light", tokens.text_secondary))
+        self.setStyleSheet(pn.build_stylesheet(tokens))
+        return tokens.name
+
+    def apply_theme(self, theme_name: str) -> None:
+        self._resolved_theme = self._style_app(theme_name)
+        tokens = get_tokens(theme_name)
+        if self._resolved_theme == "dark":
+            self.theme_toggle_btn.setText(" Light mode")
+            self.theme_toggle_btn.setIcon(make_nav_icon("theme_light", tokens.text_muted))
         else:
-            self.theme_toggle_btn.setText("  Dark mode")
-            self.theme_toggle_btn.setIcon(make_nav_icon("theme_dark", tokens.text_secondary))
+            self.theme_toggle_btn.setText(" Dark mode")
+            self.theme_toggle_btn.setIcon(make_nav_icon("theme_dark", tokens.text_muted))
 
         for key, btn in self.nav_buttons.items():
             is_active = key == self._active_page
             btn.setIcon(make_nav_icon(key, tokens.accent if is_active else tokens.text_muted))
+        for page in self._pages.values():
+            if hasattr(page, "apply_tokens"):
+                page.apply_tokens(tokens)
+
+    def _on_os_theme_changed(self) -> None:
+        if self._theme == "system":
+            self.apply_theme("system")
+            self.theme_changed.emit(self._theme)
 
     def set_workspace_root(self, new_root: str) -> None:
         path = Path(new_root).resolve()
@@ -390,6 +401,7 @@ class MainWindow(QMainWindow):
         cmds.append(Command("Toggle dark / light theme", self.toggle_theme, "Theme", "switch mode"))
         cmds.append(Command("Use dark theme", lambda: self.set_theme("dark"), "Theme"))
         cmds.append(Command("Use light theme", lambda: self.set_theme("light"), "Theme"))
+        cmds.append(Command("Follow the system theme", lambda: self.set_theme("system"), "Theme", "os auto"))
         cmds.append(Command("Refresh apps", self.apps_page.refresh, "Apps", "rescan"))
         cmds.append(Command("Check for updates",
                             lambda: (self.navigate("updates"), self.updates_page.check()), "Updates"))

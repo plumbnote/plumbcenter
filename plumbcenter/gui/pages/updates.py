@@ -46,7 +46,7 @@ class UpdateRow(QFrame):
         col = QVBoxLayout()
         col.setSpacing(2)
         name = QLabel(status.name, self)
-        name.setStyleSheet("font-weight: 600;")
+        name.setProperty("role", "cardTitle")
         detail = QLabel(status.message or "", self)
         detail.setProperty("role", "muted")
         detail.setWordWrap(True)
