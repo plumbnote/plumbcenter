@@ -78,9 +78,35 @@ def _set_registry_version(name: str, version: str) -> None:
 _DIST = re.compile(r"^(?P<name>[A-Za-z0-9_.]+)-(?P<version>[^-]+)\.dist-info$")
 
 
+def exe_version(path: Path) -> Optional[str]:
+    """FileVersion of a Windows exe ("1.3.2" from 1.3.2.0), or None. The build stamps it; the Apps &
+    features entry can lag behind (it said 1.1.0 for a 1.3.2 PlumbStudio)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        ver = ctypes.windll.version
+        size = ver.GetFileVersionInfoSizeW(str(path), None)
+        if not size:
+            return None
+        buf = ctypes.create_string_buffer(size)
+        if not ver.GetFileVersionInfoW(str(path), 0, size, buf):
+            return None
+        info = ctypes.c_void_p()
+        length = wintypes.UINT()
+        if not ver.VerQueryValueW(buf, "\\", ctypes.byref(info), ctypes.byref(length)) or not info.value:
+            return None
+        ms, ls = ctypes.cast(info, ctypes.POINTER(wintypes.DWORD * 4)).contents[2:4]   # VS_FIXEDFILEINFO
+    except (AttributeError, OSError, ValueError):
+        return None
+    parts = [ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF]
+    if not any(parts):
+        return None
+    return ".".join(str(n) for n in (parts[:3] if parts[3] == 0 else parts))
+
+
 def installed_version(app: AppSpec, method: str, root: Path) -> Optional[str]:
     if method == "desktop":
-        return _registry_version(app.name)
+        return exe_version(Path(root) / f"{app.name}.exe") or _registry_version(app.name)
     for sp in [root / "Lib" / "site-packages", *root.glob("lib/python*/site-packages")]:
         for info in sp.glob("*.dist-info") if sp.is_dir() else ():
             m = _DIST.match(info.name)

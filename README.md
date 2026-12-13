@@ -45,13 +45,13 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbcenter/main/install.
 **Any OS, with pipx**
 
 ```sh
-pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/tags/v1.3.2.tar.gz"
+pipx install "plumbcenter @ https://github.com/plumbnote/plumbcenter/archive/refs/tags/v1.3.3.tar.gz"
 ```
 
 or from PyPI: `pipx install plumbcenter`.
 
 The command-line installs need Python 3.11+ and git. `install.sh` uses `pipx`, then `uv`, then a private virtualenv; they
-never need sudo or admin rights and do not edit your shell profile. They install the `v1.3.2`
+never need sudo or admin rights and do not edit your shell profile. They install the `v1.3.3`
 release (`PLUMBCENTER_REF` or `-Ref` picks another tag, or `main`).
 
 ## First run
@@ -87,7 +87,7 @@ PlumbDoctor needs Python 3.11+. `plumbcenter start plumbdoctor` opens its window
 For development: `pip install -e ".[dev]"`. The Windows build is attached to each
 [GitHub release](https://github.com/plumbnote/plumbcenter/releases).
 
-Version 1.3.2. Python 3.11+. The hub UI is PySide6. Provider API keys go in the OS keyring
+Version 1.3.3. Python 3.11+. The hub UI is PySide6. Provider API keys go in the OS keyring
 (service `plumbnote`, username = the provider id, as PlumbDoctor and PlumbStudio read it; on
 Windows without a keyring, a per-user DPAPI file `secrets/<id>.bin`). Keys are never written to
 `providers.json`, logs, or the screen. On Linux with no keyring backend, `providers set-key` refuses

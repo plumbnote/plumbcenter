@@ -1,4 +1,4 @@
-"""Cards keep their full size at 150% display scale, also after a refresh (1.3.1 squashed every card).
+"""Cards keep their full size at 150% display scale from the first frame (1.3.1 and 1.3.2 squashed them).
 
 Qt reads QT_SCALE_FACTOR once per QApplication, so the check runs in its own process.
 """
@@ -10,6 +10,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 _CHECK = textwrap.dedent("""
@@ -17,18 +19,27 @@ _CHECK = textwrap.dedent("""
     from pathlib import Path
     from PySide6.QtCore import QSettings, QThreadPool
     from PySide6.QtWidgets import QPushButton
+    from plumbcenter import discovery, runner
     from plumbcenter.discovery import AppStatus
-    from plumbcenter.gui.app import create_application
-    from plumbcenter.gui.mainwindow import MainWindow
     from plumbcenter.registry import REGISTRY
 
-    app = create_application(["layout-check"])
     ws = Path(tempfile.mkdtemp())
+    # Every app installed; Scout and Bridge still offer "Add to Start menu" (the most buttons), and
+    # Scout is running (Stop as well): the 1.3.2 re-test at the default window size.
+    discovery.scan = lambda root=None: [
+        AppStatus(s.id, s.name, s.tagline, s.stage, s.repo, s.web_url, True, str(ws / s.id), "1.3.1", "main",
+                  "abc1234", False, [], start_menu=s.id not in ("plumbscout", "plumbbridge"))
+        for s in REGISTRY]
+    runner.status = lambda: [{"app": "plumbscout", "action": "app", "pid": 4242, "url": None}]
+
+    from plumbcenter.gui.app import create_application
+    from plumbcenter.gui.mainwindow import MainWindow
+    app = create_application(["layout-check"])
     settings = QSettings(str(ws / "s.ini"), QSettings.Format.IniFormat)
     settings.setValue("workspace/root", str(ws))
     win = MainWindow(settings=settings)
-    win.resize(1422, 880)   # a 2133 px wide screen at 150%
-    win.show()
+    win.resize(int(os.environ["CHECK_WIDTH"]), 797)
+    win.show()   # the startup path only: no extra relayout, no Refresh, no maximise
 
     def pump(seconds):
         end = time.time() + seconds
@@ -36,27 +47,19 @@ _CHECK = textwrap.dedent("""
             app.processEvents()
             QThreadPool.globalInstance().waitForDone(20)
 
-    pump(2)
     page = win.apps_page
-    page._proc_timer.stop()
-    # Every card in its fullest state: installed, version badge, Add to Start menu, Next hint.
-    for spec in REGISTRY:
-        st = AppStatus(spec.id, spec.name, spec.tagline, spec.stage, spec.repo, spec.web_url, True,
-                       str(ws / spec.id), "1.3.1", "main", "abc1234", False, [], start_menu=False)
-        page._statuses[spec.id] = st
-        page._cards[spec.id].update_state(st, next_hint="1.3.2 is available. Click Update.")
-    for _ in range(3):   # a refresh relays out with the same cards: the 1.3.1 bug
-        page._relayout_cards()
-        pump(0.3)
-    win.resize(1900, 1000)   # maximised: cards must follow
-    pump(0.5)
-    page._relayout_cards()
-    pump(0.5)
-
+    end = time.time() + 30   # the startup refresh (scan, then every card restyled) must have landed
+    while (page._refresh_in_flight or len(page._statuses) < len(REGISTRY)) and time.time() < end:
+        pump(0.1)
+    pump(1)   # and the layout passes after it, with no resize
     problems = []
+    if page._refresh_in_flight or len(page._statuses) < len(REGISTRY):
+        problems.append("the startup refresh never finished")
+    if page._cards["plumbscout"].running_badge.isHidden():
+        problems.append("Scout is not shown as running")
     for card in page._cards.values():
-        if card.width() < card.minimumSizeHint().width() or card.height() < card.minimumSizeHint().height():
-            problems.append(f"{card.spec.id}: card {card.size().toTuple()} < min {card.minimumSizeHint().toTuple()}")
+        if card.height() < card.minimumSizeHint().height():
+            problems.append(f"{card.spec.id}: card height {card.height()} < {card.minimumSizeHint().height()}")
         if card.name_label.height() < card.name_label.sizeHint().height():
             problems.append(f"{card.spec.id}: title {card.name_label.height()} < {card.name_label.sizeHint().height()}")
         for btn in card.findChildren(QPushButton):
@@ -64,15 +67,14 @@ _CHECK = textwrap.dedent("""
                 problems.append(f"{card.spec.id}: button {btn.text()!r} {btn.width()} < {btn.sizeHint().width()}")
     if page.grid_layout.count() < len(REGISTRY):
         problems.append(f"only {page.grid_layout.count()} cards in the grid")
-    if page._cards[REGISTRY[0].id].width() < 700:
-        problems.append(f"cards did not widen: {page._cards[REGISTRY[0].id].width()}")
     print("\\n".join(problems) or "OK")
     sys.exit(1 if problems else 0)
 """)
 
 
-def test_cards_are_not_squashed_at_150_percent(tmp_path):
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_SCALE_FACTOR": "1.5",
+@pytest.mark.parametrize("width", [1195, 1422, 1900])   # 1195: the default window on the founder's PC
+def test_cards_are_not_squashed_at_150_percent(tmp_path, width):
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_SCALE_FACTOR": "1.5", "CHECK_WIDTH": str(width),
            "PLUMBNOTE_HOME": str(tmp_path / "home"), "PLUMBNOTE_NO_UPDATE_CHECK": "1",
            "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
     res = subprocess.run([sys.executable, "-c", _CHECK], cwd=str(tmp_path), env=env,

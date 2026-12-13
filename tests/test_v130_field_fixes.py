@@ -212,3 +212,18 @@ def test_check_flags_a_stale_start_menu_venv_even_when_the_checkout_is_current(m
 def test_installer_prints_progress_only_for_the_big_download():
     ps1 = (Path(__file__).resolve().parent.parent / "install.ps1").read_text(encoding="utf-8")
     assert "$total -gt 1MB" in ps1
+
+
+def test_a_desktop_build_reports_the_version_stamped_in_its_exe(tmp_path, monkeypatch):
+    """PlumbStudio 1.3.2 showed v1.1.0: Apps & features still had the first install's DisplayVersion."""
+    monkeypatch.setattr(outside, "_registry_version", lambda name: "1.1.0")
+    monkeypatch.setattr(outside, "exe_version", lambda path: "1.3.2" if path.name == "PlumbStudio.exe" else None)
+    assert outside.installed_version(get_app("plumbstudio"), "desktop", tmp_path) == "1.3.2"
+    monkeypatch.setattr(outside, "exe_version", lambda path: None)
+    assert outside.installed_version(get_app("plumbstudio"), "desktop", tmp_path) == "1.1.0"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="reads a Windows version resource")
+def test_exe_version_reads_a_real_version_resource(tmp_path):
+    assert outside.exe_version(Path(sys.executable)) is not None
+    assert outside.exe_version(tmp_path / "missing.exe") is None

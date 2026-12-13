@@ -219,6 +219,10 @@ class UpdatesPage(QWidget):
         self.check_btn.setEnabled(True)
 
     def _show(self, statuses: List["updater.UpdateStatus"]) -> None:
+        if self._busy():
+            # A check that started before Update all must not rebuild the rows under the queue: that
+            # wiped Queued / Working... / Done (1.3.2). The batch runs a fresh check when it ends.
+            return
         self._checked = True
         checked_at = None
         try:
@@ -243,7 +247,13 @@ class UpdatesPage(QWidget):
         if n:
             self.summary_badge.set_badge(f"{n} update{'s' if n != 1 else ''} available", "warning")
         elif statuses and errs == len(statuses):
-            self.summary_badge.set_badge("GitHub unreachable", "danger")
+            messages = [s.message or "" for s in statuses]
+            if any(m.startswith("GitHub is reachable, but its limit") for m in messages):
+                self.summary_badge.set_badge("GitHub limit reached", "warning")
+            elif all(m == updater.UNREACHABLE_MESSAGE for m in messages):
+                self.summary_badge.set_badge("GitHub unreachable", "danger")
+            else:
+                self.summary_badge.set_badge("Update check failed", "danger")
         else:
             self.summary_badge.set_badge("No updates available", "success")
 
@@ -265,6 +275,7 @@ class UpdatesPage(QWidget):
             return
         self._batch = {"ok": [], "failed": []}
         self.update_all_btn.setEnabled(False)
+        self.update_all_btn.setText("Updating...")
         for app_id in targets:
             self._enqueue(app_id)
 
@@ -353,5 +364,6 @@ class UpdatesPage(QWidget):
                                   f"Failed: {', '.join(failed)}.")
             else:
                 self._toast.success(f"Updated {len(ok)} app{'s' if len(ok) != 1 else ''}: {', '.join(ok)}")
+        self.update_all_btn.setText("Update all")
         self.check_btn.setEnabled(True)
         self.check()

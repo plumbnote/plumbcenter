@@ -43,6 +43,10 @@ def _isolated_plumbnote_home(tmp_path_factory, monkeypatch):
     if hasattr(os, "startfile"):
         monkeypatch.setattr(os, "startfile", lambda *a, **k: None)
     monkeypatch.setattr(webbrowser, "open", lambda *a, **k: True)
+    # ...nor read the developer's GitHub token (`gh auth token`) or reuse cached release answers.
+    from plumbcenter import updater
+    monkeypatch.setattr(updater, "_TOKEN", None)
+    monkeypatch.setattr(updater, "RELEASE_CACHE_TTL", 0)
 
 
 _EXIT_STATUS = 0

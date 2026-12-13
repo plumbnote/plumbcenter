@@ -309,8 +309,12 @@ class AppsPage(QWidget):
             if show:
                 visible_cards.append(card)
 
-        # Two columns only when each card gets ~400 px; otherwise one full-width column.
-        cols = 2 if self.width() >= 860 or self.width() == 0 else 1
+        # Two columns only when the widest card fits in one at its minimum width (all its buttons
+        # unclipped); otherwise one full-width column.
+        need = max((c.minimumSizeHint().width() for c in visible_cards), default=0)
+        m = self.grid_layout.contentsMargins()
+        avail = self.scroll.viewport().width() - m.left() - m.right()
+        cols = 2 if self.width() == 0 or avail >= 2 * need + self.grid_layout.horizontalSpacing() else 1
         key = (tuple(c.spec.id for c in visible_cards), cols)
         if key == self._layout_key:
             # Re-adding the cards re-parents and hides them for a moment; a click landing then is lost.
@@ -446,6 +450,7 @@ class AppsPage(QWidget):
                 if _widget_alive(card):
                     card.set_running(running.get(app_id))
             self._update_summary()
+            self._relayout_cards()   # Stop makes a card wider: it may need a column of its own
 
     def _check_launches(self) -> None:
         now = time.time()

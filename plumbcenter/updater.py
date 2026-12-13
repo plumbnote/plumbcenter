@@ -148,6 +148,13 @@ def _open(url: str, hosts, accept: str, timeout: float):
     if not _https_host_ok(url, hosts):
         raise UpdaterError("url is not an allowed https GitHub host")
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": _UA})
+    if urlsplit(url).hostname == API_HOST:
+        token = _github_token()
+        if token:   # unredirected: never sent on to another host
+            req.add_unredirected_header("Authorization", f"Bearer {token}")
+        etag = _ETAGS.get(url)
+        if etag:
+            req.add_unredirected_header("If-None-Match", etag)
     return urllib.request.build_opener(_HostRestrictedRedirect(hosts)).open(req, timeout=timeout)
 
 
@@ -167,20 +174,115 @@ def _parse_release(repo: str, data: Dict[str, Any]) -> ReleaseInfo:
     )
 
 
-def fetch_latest_release(repo: str, timeout: float = 10.0) -> Optional[ReleaseInfo]:
-    """Latest published (non-draft, non-prerelease) release, or None when the repo has none."""
-    url = f"https://{API_HOST}/repos/{repo}/releases/latest"
+# Unauthenticated GitHub API calls are limited to 60 an hour, and one Check for updates makes about ten.
+RELEASE_CACHE_TTL = 600            # seconds: reuse a release answer this fresh without asking GitHub
+_ETAGS: Dict[str, str] = {}        # url -> ETag of the cached answer; a 304 does not count against the limit
+_NO_TOKEN = object()
+# Two different failures, never mixed up: no connection at all, and a reachable GitHub that refuses.
+UNREACHABLE_MESSAGE = "Can't reach GitHub. Check your internet connection and try again."
+LIMIT_MESSAGE = ("GitHub is reachable, but its limit of 60 update checks an hour without a GitHub sign-in "
+                 "is used up. Try again {after}.")
+_TOKEN: Any = _NO_TOKEN
+
+
+def _github_token() -> Optional[str]:
+    """GITHUB_TOKEN / GH_TOKEN, else `gh auth token`: 5000 calls an hour instead of 60. Kept in memory
+    for this process only; never written anywhere or logged."""
+    global _TOKEN
+    if _TOKEN is _NO_TOKEN:
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        if not token:
+            import shutil
+            import subprocess
+            from .proc import NO_WINDOW
+            gh = shutil.which("gh")
+            if gh:
+                try:
+                    out = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, timeout=5,
+                                         stdin=subprocess.DEVNULL, **NO_WINDOW)
+                    token = out.stdout.strip() if out.returncode == 0 else None
+                except (OSError, subprocess.SubprocessError):
+                    token = None
+        _TOKEN = token or None
+    return _TOKEN
+
+
+def _rate_limit_message(exc: urllib.error.HTTPError) -> Optional[str]:
+    """The user-facing text when a 403/429 is GitHub's rate limit, else None (a real refusal)."""
+    headers = exc.headers or {}
+    if exc.code != 429 and headers.get("X-RateLimit-Remaining") != "0":
+        return None
     try:
-        with _open(url, {API_HOST}, "application/vnd.github+json", timeout) as resp:
-            data = json.loads(resp.read(2_000_000).decode("utf-8", "replace"))
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return None
-        if exc.code in (403, 429):
-            raise UpdaterError("GitHub rate limit reached; try again later") from exc
-        raise UpdaterError(f"GitHub returned HTTP {exc.code}") from exc
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise UpdaterError(f"could not reach GitHub: {exc}") from exc
+        when = datetime.fromtimestamp(int(headers.get("X-RateLimit-Reset") or ""))
+        after = f"after {when:%H:%M}"
+    except (TypeError, ValueError, OSError, OverflowError):
+        after = "in an hour"
+    return LIMIT_MESSAGE.format(after=after)
+
+
+def _http_error_message(code: int) -> str:
+    return f"GitHub returned an error (HTTP {code}); try again later."
+
+
+def _release_cache_path() -> Path:
+    from .runner import state_dir
+    return state_dir() / "github-releases.json"
+
+
+def _load_release_cache() -> Dict[str, Any]:
+    try:
+        data = json.loads(_release_cache_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_release_cache(cache: Dict[str, Any]) -> None:
+    path = _release_cache_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cache), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass   # a cache that cannot be written only costs another request
+
+
+def fetch_latest_release(repo: str, timeout: float = 10.0) -> Optional[ReleaseInfo]:
+    """Latest published (non-draft, non-prerelease) release, or None when the repo has none.
+
+    Answers are cached in the state folder: reused for RELEASE_CACHE_TTL seconds, then revalidated
+    with If-None-Match, so an unchanged release costs nothing against GitHub's hourly limit."""
+    import time
+    url = f"https://{API_HOST}/repos/{repo}/releases/latest"
+    cache = _load_release_cache()
+    hit = cache.get(url) if isinstance(cache.get(url), dict) else None
+    if hit and time.time() - float(hit.get("at") or 0) < RELEASE_CACHE_TTL:
+        data = hit.get("data")
+    else:
+        if hit and hit.get("etag"):
+            _ETAGS[url] = str(hit["etag"])
+        try:
+            with _open(url, {API_HOST}, "application/vnd.github+json", timeout) as resp:
+                data = json.loads(resp.read(2_000_000).decode("utf-8", "replace"))
+                etag = (getattr(resp, "headers", None) or {}).get("ETag")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 304 and hit:
+                data, etag = hit.get("data"), hit.get("etag")
+            elif exc.code == 404:
+                data, etag = None, None
+            elif exc.code in (403, 429):
+                raise UpdaterError(_rate_limit_message(exc) or _http_error_message(exc.code)) from exc
+            else:
+                raise UpdaterError(_http_error_message(exc.code)) from exc
+        except ValueError as exc:   # it answered, but not with JSON
+            raise UpdaterError("GitHub returned an answer PlumbCenter could not read; try again later.") from exc
+        except (urllib.error.URLError, OSError) as exc:   # no network, DNS, timeout, connection refused
+            raise UpdaterError(UNREACHABLE_MESSAGE) from exc
+        finally:
+            _ETAGS.pop(url, None)
+        cache[url] = {"at": time.time(), "etag": etag, "data": data if isinstance(data, dict) else None}
+        _save_release_cache(cache)
     if not isinstance(data, dict) or not data.get("tag_name"):
         return None
     return _parse_release(repo, data)

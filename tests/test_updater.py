@@ -221,8 +221,9 @@ def test_fetch_latest_release_maps_http_errors(monkeypatch):
     monkeypatch.setattr(updater, "_open", raising(404))
     assert updater.fetch_latest_release("o/r") is None
     monkeypatch.setattr(updater, "_open", raising(403))
-    with pytest.raises(updater.UpdaterError, match="rate limit"):
+    with pytest.raises(updater.UpdaterError) as err:   # a 403 that is not the rate limit
         updater.fetch_latest_release("o/r")
+    assert str(err.value) == "GitHub returned an error (HTTP 403); try again later."
     body = json.dumps({"tag_name": "v3.0.0", "html_url": "https://github.com/o/r/releases/tag/v3.0.0", "assets": []}).encode()
     monkeypatch.setattr(updater, "_open", lambda *a, **k: _Resp(body))
     assert updater.fetch_latest_release("o/r").version == "3.0.0"
@@ -276,3 +277,100 @@ def test_apply_update_falls_back_when_github_is_unreachable(tmp_path, monkeypatc
     updater.save_cache([row])
     res = updater.apply_update("plumbdoctor", root=tmp_path, fetcher=down)
     assert calls[-1] == ("update", "plumbdoctor", "v2.0.0") and "v2.0.0" in res["notice"]
+
+
+def test_a_used_up_rate_limit_says_so_and_when_it_resets(monkeypatch):
+    """1.3.2 said "GitHub unreachable" when the 60 unauthenticated calls an hour were used up."""
+    import urllib.error
+    from datetime import datetime
+
+    reset = int(datetime(2026, 12, 13, 20, 23).timestamp())
+
+    def limited(url, hosts, accept, timeout):
+        raise urllib.error.HTTPError(url, 403, "rate limit exceeded",
+                                     {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)}, None)
+
+    monkeypatch.setattr(updater, "_open", limited)
+    with pytest.raises(updater.UpdaterError) as err:
+        updater.fetch_latest_release("o/r")
+    assert str(err.value) == ("GitHub is reachable, but its limit of 60 update checks an hour without a GitHub "
+                              "sign-in is used up. Try again after 20:23.")
+    st = updater.check_updates(statuses=[])[0]   # the hub row
+    assert st.state == "error" and "limit of 60" in st.message and "reach" not in st.message.replace("reachable", "")
+
+
+@pytest.mark.parametrize("failure", [
+    __import__("urllib.error").error.URLError("[Errno 11001] getaddrinfo failed"),   # DNS
+    TimeoutError("timed out"),
+    ConnectionRefusedError(10061, "refused"),
+])
+def test_no_connection_to_github_says_so(monkeypatch, failure):
+    def offline(url, hosts, accept, timeout):
+        raise failure
+
+    monkeypatch.setattr(updater, "_open", offline)
+    with pytest.raises(updater.UpdaterError) as err:
+        updater.fetch_latest_release("o/r")
+    assert str(err.value) == "Can't reach GitHub. Check your internet connection and try again."
+
+
+@pytest.mark.parametrize("code", [500, 502, 503])
+def test_a_github_server_error_is_not_called_unreachable(monkeypatch, code):
+    import urllib.error
+
+    def failing(url, hosts, accept, timeout):
+        raise urllib.error.HTTPError(url, code, "x", {}, None)
+
+    monkeypatch.setattr(updater, "_open", failing)
+    with pytest.raises(updater.UpdaterError) as err:
+        updater.fetch_latest_release("o/r")
+    assert str(err.value) == f"GitHub returned an error (HTTP {code}); try again later."
+
+
+def test_release_answers_are_reused_then_revalidated_with_an_etag(monkeypatch):
+    import urllib.error
+    body = json.dumps({"tag_name": "v3.0.0", "html_url": "https://github.com/o/r/releases/tag/v3.0.0"}).encode()
+    calls = []
+
+    def first(url, hosts, accept, timeout):
+        calls.append(dict(updater._ETAGS))
+        resp = _Resp(body)
+        resp.headers["ETag"] = '"abc"'
+        return resp
+
+    monkeypatch.setattr(updater, "RELEASE_CACHE_TTL", 600)
+    monkeypatch.setattr(updater, "_open", first)
+    assert updater.fetch_latest_release("o/r").version == "3.0.0"
+    assert updater.fetch_latest_release("o/r").version == "3.0.0"
+    assert len(calls) == 1   # fresh: no second request
+
+    def not_modified(url, hosts, accept, timeout):
+        calls.append(dict(updater._ETAGS))
+        raise urllib.error.HTTPError(url, 304, "Not Modified", {}, None)
+
+    monkeypatch.setattr(updater, "RELEASE_CACHE_TTL", 0)
+    monkeypatch.setattr(updater, "_open", not_modified)
+    assert updater.fetch_latest_release("o/r").version == "3.0.0"
+    assert calls[-1] == {"https://api.github.com/repos/o/r/releases/latest": '"abc"'}
+    assert updater._ETAGS == {}
+
+
+def test_a_github_token_is_sent_to_the_api_only_and_never_on_redirect(monkeypatch):
+    seen = []
+
+    class Opener:
+        def open(self, req, timeout):
+            seen.append(req)
+            raise OSError("offline")
+
+    monkeypatch.setattr(updater.urllib.request, "build_opener", lambda *a: Opener())
+    monkeypatch.setattr(updater, "_TOKEN", updater._NO_TOKEN)
+    monkeypatch.setenv("GH_TOKEN", "t0ken")
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    for url, hosts in ((f"https://{updater.API_HOST}/repos/o/r/releases/latest", {updater.API_HOST}),
+                       ("https://github.com/o/r/releases/download/v1/x.zip", updater.DOWNLOAD_HOSTS)):
+        with pytest.raises(OSError):
+            updater._open(url, hosts, "x", 1)
+    api, download = seen
+    assert api.unredirected_hdrs.get("Authorization") == "Bearer t0ken" and "Authorization" not in api.headers
+    assert "Authorization" not in download.unredirected_hdrs and "Authorization" not in download.headers

@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://plumbnote.github.io/plumbcenter/",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "plumbcenter",
-      "version": "1.3.2",
+      "version": "1.3.3",
       "transport": {
         "type": "stdio"
       },

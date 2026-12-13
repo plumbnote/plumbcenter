@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication
 
@@ -118,13 +120,25 @@ def test_updates_page_check_and_one_click_update(qapp, isolated_settings, temp_w
         win.close()
 
 
-def test_updates_page_reports_unreachable_github(qapp, isolated_settings, temp_workspace, provider_store):
+def _failed_check(message):
+    st = _status("plumbcenter", "PlumbCenter", True, "1.0.0", None, "error")
+    st.message = message
+    return [st]
+
+
+@pytest.mark.parametrize("message, badge", [
+    (updater.UNREACHABLE_MESSAGE, "GitHub unreachable"),
+    (updater.LIMIT_MESSAGE.format(after="after 20:23"), "GitHub limit reached"),   # reachable: never "unreachable"
+    ("GitHub returned an error (HTTP 502); try again later.", "Update check failed"),
+])
+def test_updates_page_tells_an_offline_github_from_a_used_up_limit(qapp, isolated_settings, temp_workspace,
+                                                                   provider_store, message, badge):
     win = _window(isolated_settings, temp_workspace, provider_store)
     try:
         page = win.updates_page
-        page._checker = lambda root: [_status("plumbcenter", "PlumbCenter", True, "1.0.0", None, "error")]
+        page._checker = lambda root: _failed_check(message)
         page.check()
-        assert _pump(qapp, lambda: page.summary_badge.text() == "GitHub unreachable")
+        assert _pump(qapp, lambda: page.summary_badge.text() == badge)
     finally:
         win.close()
 
