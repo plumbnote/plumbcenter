@@ -138,7 +138,7 @@ def test_files_exist_and_readme_puts_one_liners_first():
     assert "raw.githubusercontent.com/plumbnote/plumbcenter/main/install.sh" in top
     assert top.index("## Install") < top.index("## First run") < top.index("## Next steps")
     assert "plumbcenter status" in top[top.index("## First run"):]
-    assert "pipx" in top and "archive/refs/tags/v1.3.2.tar.gz" in top   # installs the release, not main
+    assert "pipx" in top and "archive/refs/tags/v1.3.3.tar.gz" in top   # installs the release, not main
 
 
 @pytest.mark.skipif(_posix_shell() is None, reason="no POSIX shell on this machine")

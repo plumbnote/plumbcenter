@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.3] - 2026-12-13
 
 ### Fixed
 - Apps cards are full size from the first frame at 150% display scale: a card now tells the grid when
