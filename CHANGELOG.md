@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Fixed
+- Quitting PlumbCode's or PlumbBridge's TUI closes its console window; it no longer leaves an empty `cmd`
+  window behind. The window stays open only when the app fails, e.g. to show the `pip install ...[tui]` hint.
 - Update reinstalls an app's dependencies when it was set up (it has a `.venv`), so a release that adds one
   (1.3.0 added `plumbnote-common`) no longer fails at Launch with `ModuleNotFoundError`.
 - When an app has a desktop build in `%LOCALAPPDATA%\Programs` as well as a checkout, Update also updates

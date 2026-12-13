@@ -1,4 +1,7 @@
 """Apps installed by their own installer (not cloned by PlumbCenter) are found and launched."""
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -67,12 +70,12 @@ def test_command_line_apps_open_a_terminal():
 
 
 @pytest.mark.parametrize("app_id", ["plumbcode", "plumbbridge"])
-def test_command_line_apps_launch_their_tui_in_a_console_that_stays_open(app_id):
+def test_command_line_apps_launch_their_tui_in_a_console_that_closes_on_quit(app_id):
     app = get_app(app_id)
     launch = next(a for a in app.actions if a.kind == "serve")   # the card's primary button
     assert (launch.name, launch.label, launch.console) == ("app", "Launch", True)
-    # cmd /k keeps the window open, so "pip install ...[tui]" stays readable when the extra is missing.
-    assert launch.argv == ("cmd", "/k", "{python}", "-m", app_id, "tui")
+    # The window closes on a normal quit; `|| pause` keeps "pip install ...[tui]" readable on a failure.
+    assert launch.argv == ("cmd", "/c", "{python}", "-m", app_id, "tui", "||", "pause")
     assert app.extras == "tui"   # "Set up" installs Textual
     assert app.action("terminal").argv[-1] == "--help"   # the fallback stays
 
@@ -83,7 +86,8 @@ def test_installed_command_line_app_launches_tui_with_its_own_exe(local, monkeyp
     app = get_app("plumbcode")
     launch, terminal = runner._installed_argv(app, app.action("app"), None), runner._installed_argv(
         app, app.action("terminal"), None)
-    assert launch[:2] == ["cmd.exe", "/k"] and launch[3:] == ["tui"]
+    assert launch[:2] == ["cmd.exe", "/c"] and launch[3:] == ["tui", "||", "pause"]
+    assert terminal[:2] == ["cmd.exe", "/k"]   # Open in terminal stays open for the next command
     assert Path(launch[2]).samefile(exe)   # macOS: case-insensitive, either spelling
     assert terminal[-1] == "--help"
 
@@ -91,3 +95,26 @@ def test_installed_command_line_app_launches_tui_with_its_own_exe(local, monkeyp
 def test_health_reports_an_external_install(local, monkeypatch, tmp_path):
     _touch(local / "PlumbGate" / "bin" / "plumbgate-gui.exe")
     assert runner.health("plumbgate", root=tmp_path / "hub")["state"] == "ok"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="cmd.exe line parsing")
+@pytest.mark.parametrize("code", [0, 3])
+def test_tui_command_line_survives_spaces_and_parens_and_pauses_only_on_failure(tmp_path, code):
+    """`cmd /c "<python> -m app tui || pause"` with the worst path Windows ships: spaces and `(x86)`."""
+    folder = tmp_path / "Program Files (x86)" / "my app"
+    folder.mkdir(parents=True)
+    fake_python = folder / "python.cmd"
+    fake_python.write_text(f"@echo %*> \"{tmp_path / 'args.txt'}\"\r\n@exit /b {code}\r\n", encoding="ascii")
+    marker = tmp_path / "paused.txt"
+    argv = [shutil.which("cmd"), "/c", str(fake_python), "-m", "plumbcode", "tui", "||",
+            "echo", "paused>", str(marker)]   # stands in for `pause`, which would wait for a key
+    line = runner._command_line(argv)
+    assert isinstance(line, str)
+    subprocess.run(line, capture_output=True, text=True, timeout=30)
+    assert (tmp_path / "args.txt").read_text().strip() == "-m plumbcode tui"
+    assert marker.exists() is (code != 0)
+
+
+def test_command_line_leaves_other_argv_alone():
+    assert runner._command_line(["cmd.exe", "/k", "x", "--help"]) == ["cmd.exe", "/k", "x", "--help"]
+    assert runner._command_line(["python", "-m", "plumbgate"]) == ["python", "-m", "plumbgate"]
